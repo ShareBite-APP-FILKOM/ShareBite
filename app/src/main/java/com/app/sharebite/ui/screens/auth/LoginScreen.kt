@@ -33,6 +33,7 @@ import com.app.sharebite.data.local.entity.UserEntity
 import com.app.sharebite.ui.theme.*
 import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveable
 
 @Composable
 fun LoginScreen(
@@ -43,10 +44,10 @@ fun LoginScreen(
     val scope = rememberCoroutineScope()
     val userDao = remember { AppDatabase.getDatabase(context).userDao() }
 
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var passwordVisible by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var passwordVisible by rememberSaveable { mutableStateOf(false) }
+    var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
 
     val navigateToHome: () -> Unit = {
