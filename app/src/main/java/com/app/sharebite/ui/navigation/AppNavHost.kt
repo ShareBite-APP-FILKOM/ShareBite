@@ -366,3 +366,8 @@ fun AppNavHost() {
         }
     }
 }
+
+@Composable
+fun EditProfileScreen(actions: List<Pair<String, () -> Unit>>) {
+    TODO("Not yet implemented")
+}
