@@ -1,0 +1,162 @@
+package com.app.sharebite.ui.screens.profile
+
+import android.app.Application
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.app.sharebite.data.common.ApiErrorType
+import com.app.sharebite.data.common.ApiResult
+import com.app.sharebite.data.model.UserProfile
+import com.app.sharebite.data.model.UserStats
+import com.app.sharebite.data.remote.ApiProvider
+import com.app.sharebite.data.repository.ProfileRepository
+import com.app.sharebite.data.session.SessionManager
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class ProfileErrorState(
+    val type: ApiErrorType,
+    val message: String
+)
+
+data class ProfileUiState(
+    val isLoading: Boolean = true,
+    val isRefreshing: Boolean = false,
+    val profile: UserProfile? = null,
+    val stats: UserStats? = null,
+    val statsFailed: Boolean = false,
+    val error: ProfileErrorState? = null,
+    val showLogoutDialog: Boolean = false
+) {
+    val isSessionInvalid: Boolean get() = error?.type == ApiErrorType.UNAUTHORIZED
+}
+
+sealed interface ProfileEvent {
+    data class ShowMessage(val message: String) : ProfileEvent
+    data object LoggedOut : ProfileEvent
+}
+
+class ProfileViewModel(
+    private val repository: ProfileRepository,
+    private val sessionManager: SessionManager
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(ProfileUiState())
+    val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
+
+    private val _events = Channel<ProfileEvent>(Channel.BUFFERED)
+    val events: Flow<ProfileEvent> = _events.receiveAsFlow()
+
+    private var loadJob: Job? = null
+
+    /**
+     * Mengambil profil + statistik dari API.
+     * Dipanggil setiap layar Profil aktif (ON_RESUME), sehingga setelah Edit Profil
+     * tampilan otomatis terbarui.
+     */
+    fun loadProfile() {
+        if (loadJob?.isActive == true) return
+
+        val userId = sessionManager.getActiveUserId()
+        if (userId == null) {
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isRefreshing = false,
+                    error = ProfileErrorState(
+                        ApiErrorType.UNAUTHORIZED,
+                        "Sesi login tidak ditemukan. Silakan masuk kembali."
+                    )
+                )
+            }
+            return
+        }
+
+        loadJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoading = it.profile == null,
+                    isRefreshing = it.profile != null,
+                    error = null
+                )
+            }
+
+            // Profil dan statistik diambil bersamaan agar lebih cepat.
+            val (profileResult, statsResult) = coroutineScope {
+                val profileDeferred = async { repository.getProfile(userId) }
+                val statsDeferred = async { repository.getStats(userId) }
+                Pair(profileDeferred.await(), statsDeferred.await())
+            }
+
+            when (profileResult) {
+                is ApiResult.Success -> {
+                    _uiState.update { state ->
+                        state.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            profile = profileResult.data,
+                            stats = (statsResult as? ApiResult.Success)?.data ?: state.stats,
+                            statsFailed = statsResult is ApiResult.Error,
+                            error = null
+                        )
+                    }
+                }
+
+                is ApiResult.Error -> {
+                    val hadProfile = _uiState.value.profile != null
+                    val keepScreen = hadProfile && profileResult.type != ApiErrorType.UNAUTHORIZED
+
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            error = if (keepScreen) null
+                            else ProfileErrorState(profileResult.type, profileResult.message)
+                        )
+                    }
+                    if (keepScreen) {
+                        _events.send(ProfileEvent.ShowMessage(profileResult.message))
+                    }
+                }
+            }
+        }
+    }
+
+    fun onLogoutClicked() {
+        _uiState.update { it.copy(showLogoutDialog = true) }
+    }
+
+    fun onLogoutDismissed() {
+        _uiState.update { it.copy(showLogoutDialog = false) }
+    }
+
+    /** Keluar akun: hapus sesi lokal lalu minta UI kembali ke halaman Welcome. */
+    fun confirmLogout() {
+        sessionManager.clearSession()
+        _uiState.update { it.copy(showLogoutDialog = false) }
+        viewModelScope.launch { _events.send(ProfileEvent.LoggedOut) }
+    }
+
+    companion object {
+        val Factory: ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as Application
+                ProfileViewModel(
+                    repository = ProfileRepository(ApiProvider.api),
+                    sessionManager = SessionManager(app)
+                )
+            }
+        }
+    }
+}

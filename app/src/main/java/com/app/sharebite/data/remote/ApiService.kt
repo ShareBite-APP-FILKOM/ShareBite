@@ -28,7 +28,21 @@ interface ApiService {
     suspend fun updateProfile(
         @Body request: UpdateProfileRequest
     ): UserDto
+    @GET("users/{id}")
+    suspend fun getUserById(
+        @Path("id") userId: String
+    ): UserDto
 
+    @PATCH("users/{id}")
+    suspend fun updateUserById(
+        @Path("id") userId: String,
+        @Body request: UpdateProfileRequest
+    ): UserDto
+
+    @GET("users/{id}/stats")
+    suspend fun getUserStats(
+        @Path("id") userId: String
+     ): UserStatsDto
     // FOOD
     @GET("foods")
     suspend fun getFoods(): List<FoodDto>

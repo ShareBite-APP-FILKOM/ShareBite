@@ -341,42 +341,30 @@ fun AppNavHost() {
             // 15. PROFILE
             composable(Screen.PROFILE) {
                 ProfileScreen(
-                    actions = listOf(
-                        "Edit Profil" to {
-                            go(Screen.EDIT_PROFILE)
-                        },
-                        "Riwayat" to {
-                            navigateMain(Screen.HISTORY)
-                        },
-                        "Notifikasi" to {
-                            go(Screen.NOTIFICATION)
-                        },
-                        "Keluar Akun (Demo)" to {
-                            navController.navigate(Screen.WELCOME) {
-                                popUpTo(navController.graph.id) {
-                                    inclusive = true
-                                }
-                                launchSingleTop = true
-                            }
+                    onEditProfile = { go(Screen.EDIT_PROFILE) },
+                    onOpenHistory = { navigateMain(Screen.HISTORY) },
+                    onOpenNotifications = { go(Screen.NOTIFICATION) },
+                    onLoggedOut = {
+                        navController.navigate(Screen.WELCOME) {
+                            popUpTo(navController.graph.id) { inclusive = true }
+                            launchSingleTop = true
                         }
-                    )
+                    }
                 )
             }
 
             // 16. EDIT PROFILE
             composable(Screen.EDIT_PROFILE) {
                 EditProfileScreen(
-                    actions = listOf(
-                        "Simpan (Demo)" to { back() },
-                        "Batal" to { back() }
-                    )
+                    onBack = { back() },
+                    onSessionInvalid = {
+                        navController.navigate(Screen.WELCOME) {
+                            popUpTo(navController.graph.id) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
                 )
             }
         }
     }
-}
-
-@Composable
-fun EditProfileScreen(actions: List<Pair<String, () -> Unit>>) {
-    TODO("Not yet implemented")
 }
