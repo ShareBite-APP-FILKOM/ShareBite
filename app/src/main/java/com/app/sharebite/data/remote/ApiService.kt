@@ -96,4 +96,8 @@ interface ApiService {
     suspend fun markNotificationAsRead(
         @Path("id") notificationId: String
     ): NotificationDto
+
+    @PATCH("notifications/read-all")
+    suspend fun markAllNotificationsAsRead()
+
 }
