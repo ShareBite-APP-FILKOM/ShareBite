@@ -11,7 +11,7 @@ package com.app.sharebite.data.remote
  */
 object ApiConfig {
 
-    const val BASE_URL = "http://10.0.2.2:3000/"
+    const val BASE_URL = "https://backend-belum-diatur.invalid/"
 
     val isConfigured: Boolean
         get() = !BASE_URL.endsWith(".invalid/")

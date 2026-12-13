@@ -10,7 +10,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        com.app.sharebite.data.remote.ApiProvider.tokenProvider = { "dev-token" }
+//        com.app.sharebite.data.remote.ApiProvider.tokenProvider = { "dev-token" }
         setContent {
             ShareBiteTheme {
                 AppNavHost()
