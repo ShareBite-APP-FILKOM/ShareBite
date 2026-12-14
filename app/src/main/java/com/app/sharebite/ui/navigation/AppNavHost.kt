@@ -213,19 +213,21 @@ fun AppNavHost() {
             // 7. ACTIVITY
             composable(Screen.ACTIVITY) {
                 ActivityScreen(
-                    actions = listOf(
-                        "Status Pengambilan" to {
-                            go(Screen.pickupStatus("demo-request-001"))
-                        },
-                        "Permintaan Masuk" to {
-                            go(Screen.INCOMING_REQUESTS)
-                        },
-                        "Notifikasi" to {
-                            go(Screen.NOTIFICATION)
-                        }
-                    )
+                    onRequestClick = { requestId ->
+                        go(Screen.pickupStatus(requestId))
+                    },
+                    onIncomingClick = {
+                        go(Screen.INCOMING_REQUESTS)
+                    },
+                    onNotificationClick = {
+                        go(Screen.NOTIFICATION)
+                    },
+                    onProfileClick = {
+                        navigateMain(Screen.PROFILE)
+                    }
                 )
             }
+
 
             // 8. PICKUP STATUS
             composable(
