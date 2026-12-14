@@ -96,4 +96,42 @@ interface ApiService {
     suspend fun markNotificationAsRead(
         @Path("id") notificationId: String
     ): NotificationDto
+
+    // SUPABASE AUTH & PROFILES
+    @retrofit2.http.POST("auth/v1/signup")
+    suspend fun supabaseSignUp(
+        @retrofit2.http.Body request: SupabaseSignUpRequest
+    ): retrofit2.Response<SupabaseAuthResponse>
+
+    @retrofit2.http.POST("auth/v1/token")
+    suspend fun supabaseLogin(
+        @retrofit2.http.Query("grant_type") grantType: String = "password",
+        @retrofit2.http.Body request: SupabaseLoginRequest
+    ): retrofit2.Response<SupabaseAuthResponse>
+
+    @retrofit2.http.POST("rest/v1/profiles")
+    suspend fun upsertProfile(
+        @retrofit2.http.Header("Authorization") bearerToken: String,
+        @retrofit2.http.Header("Prefer") prefer: String = "resolution=merge-duplicates,return=representation",
+        @retrofit2.http.Body profile: ProfileDto
+    ): retrofit2.Response<List<ProfileDto>>
+
+    // SUPABASE STORAGE & FOOD LISTINGS
+    @retrofit2.http.POST("storage/v1/object/food-images/{fileName}")
+    suspend fun uploadFoodImage(
+        @retrofit2.http.Path("fileName") fileName: String,
+        @retrofit2.http.Header("x-upsert") upsert: String = "true",
+        @retrofit2.http.Body imageBody: okhttp3.RequestBody
+    ): retrofit2.Response<okhttp3.ResponseBody>
+
+    @retrofit2.http.POST("rest/v1/food_listings")
+    suspend fun createSupabaseFood(
+        @retrofit2.http.Header("Prefer") prefer: String = "return=representation",
+        @retrofit2.http.Body request: SupabaseFoodRequest
+    ): retrofit2.Response<List<SupabaseFoodResponse>>
+
+    @retrofit2.http.POST("auth/v1/recover")
+    suspend fun supabaseRecoverPassword(
+        @retrofit2.http.Body request: SupabaseRecoverRequest
+    ): retrofit2.Response<okhttp3.ResponseBody>
 }

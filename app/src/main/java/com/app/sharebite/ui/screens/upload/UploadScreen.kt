@@ -29,6 +29,8 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,8 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.app.sharebite.data.local.AppDatabase
-import com.app.sharebite.data.local.entity.FoodEntity
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.app.sharebite.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -61,20 +62,17 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
-import androidx.compose.runtime.saveable.listSaver
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.toMutableStateList
 
 @Composable
 fun UploadScreen(
     subtitle: String = "",
-    actions: List<Pair<String, () -> Unit>> = emptyList()
+    actions: List<Pair<String, () -> Unit>> = emptyList(),
+    uploadViewModel: UploadViewModel = viewModel()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val foodDao = remember { AppDatabase.getDatabase(context).foodDao() }
 
-// State Foto (Tetap tersimpan saat layar berotasi)
+    // State Foto (Tetap tersimpan saat layar berotasi)
     val photoPaths = rememberSaveable(
         saver = listSaver(
             save = { it.toList() },
@@ -102,7 +100,7 @@ fun UploadScreen(
         }
     }
 
-// State Detail Makanan
+    // State Detail Makanan
     var foodName by rememberSaveable { mutableStateOf("") }
     val categories = listOf(
         "Makanan Berat",
@@ -142,7 +140,8 @@ fun UploadScreen(
     var allergenFreeChecked by rememberSaveable { mutableStateOf(false) }
 
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
-    var isSubmitting by remember { mutableStateOf(false) }
+    val displayError = errorMessage ?: uploadViewModel.errorMessage
+    val isSubmitting = uploadViewModel.isSubmitting
 
     val navigateBack: () -> Unit = {
         val action = actions.find {
@@ -337,6 +336,7 @@ fun UploadScreen(
                 onValueChange = {
                     foodName = it
                     errorMessage = null
+                    uploadViewModel.clearError()
                 },
                 placeholder = "cth. Nasi Kotak Ayam Bakar Komplit"
             )
@@ -374,7 +374,7 @@ fun UploadScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // 5. Kondisi Makanan (Mapping ke FoodEntity.foodCondition)
+            // 5. Kondisi Makanan
             SectionLabel(title = "Kondisi Hidangan", isRequired = true)
             Spacer(modifier = Modifier.height(8.dp))
             LazyRow(
@@ -411,7 +411,7 @@ fun UploadScreen(
             UploadTextField(
                 value = description,
                 onValueChange = { description = it },
-                placeholder = "Isi deskripsi singkat makananan.",
+                placeholder = "Isi deskripsi singkat makanan.",
                 singleLine = false,
                 minLines = 3
             )
@@ -451,7 +451,6 @@ fun UploadScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Tombol Kurang (-)
                         Surface(
                             onClick = { if (portions > 1) portions-- },
                             shape = CircleShape,
@@ -477,7 +476,6 @@ fun UploadScreen(
                             textAlign = TextAlign.Center
                         )
 
-                        // Tombol Tambah (+)
                         Surface(
                             onClick = { if (portions < 100) portions++ },
                             shape = CircleShape,
@@ -564,6 +562,7 @@ fun UploadScreen(
                         latitude = -7.9539
                         longitude = 112.6149
                         errorMessage = null
+                        uploadViewModel.clearError()
                         Toast.makeText(
                             context,
                             "Titik lokasi GPS FILKOM UB diterapkan",
@@ -601,6 +600,7 @@ fun UploadScreen(
                 onValueChange = {
                     locationAddress = it
                     errorMessage = null
+                    uploadViewModel.clearError()
                 },
                 placeholder = "Masukkan alamat atau titik temu pengambilan...",
                 leadingIcon = {
@@ -615,7 +615,6 @@ fun UploadScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Preview Peta Mini Radius 15 Meter
             MapRadiusPreviewCard(
                 address = locationAddress.ifBlank { "Area Kampus Universitas Brawijaya, Malang" }
             )
@@ -669,8 +668,8 @@ fun UploadScreen(
                 }
             }
 
-            // Pesan Error Validasi
-            if (errorMessage != null) {
+            // Pesan Error Validasi / Supabase
+            if (displayError != null) {
                 Spacer(modifier = Modifier.height(14.dp))
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -678,7 +677,7 @@ fun UploadScreen(
                     color = ShareBiteErrorContainer
                 ) {
                     Text(
-                        text = errorMessage!!,
+                        text = displayError,
                         color = ShareBiteError,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
@@ -710,48 +709,30 @@ fun UploadScreen(
                         !hygieneChecked || !halalSafeChecked ->
                             errorMessage = "Wajib menyetujui dua jaminan higienitas & keamanan utama."
                         else -> {
-                            isSubmitting = true
-                            scope.launch {
-                                val prefs = context.getSharedPreferences(
-                                    "sharebite_auth",
-                                    Context.MODE_PRIVATE
-                                )
-                                val activeUserId = prefs.getString("active_user_id", null)
-                                    ?: "user-demo-001"
-
-                                val newFood = FoodEntity(
-                                    id = "food-${UUID.randomUUID()}",
-                                    providerId = activeUserId,
-                                    name = cleanName,
-                                    category = selectedCategory,
-                                    description = cleanDescription,
-                                    totalPortions = portions,
-                                    availablePortions = portions,
-                                    photoUrl1 = photoPaths.getOrNull(0),
-                                    photoUrl2 = photoPaths.getOrNull(1),
-                                    photoUrl3 = photoPaths.getOrNull(2),
-                                    location = cleanLocation,
-                                    latitude = latitude ?: -7.9539,
-                                    longitude = longitude ?: 112.6149,
-                                    preparedAt = preparedAtMillis,
-                                    pickupDeadline = pickupDeadlineMillis,
-                                    foodCondition = selectedCondition,
-                                    allergens = if (allergenFreeChecked) {
-                                        "Bebas alergen umum (Kacang, Seafood, Telur)"
-                                    } else {
-                                        "Periksa kandungan alergen ke penyedia"
-                                    },
-                                    safetyConfirmed = true,
-                                    status = "AVAILABLE",
-                                    createdAt = System.currentTimeMillis()
-                                )
-
-                                foodDao.upsertFood(newFood)
-                                isSubmitting = false
-
+                            errorMessage = null
+                            uploadViewModel.clearError()
+                            uploadViewModel.submitFood(
+                                context = context,
+                                foodName = cleanName,
+                                categoryName = selectedCategory,
+                                description = cleanDescription,
+                                portions = portions,
+                                photoPaths = photoPaths.toList(),
+                                location = cleanLocation,
+                                latitude = latitude,
+                                longitude = longitude,
+                                preparedAtMillis = preparedAtMillis,
+                                pickupDeadlineMillis = pickupDeadlineMillis,
+                                foodCondition = selectedCondition,
+                                allergens = if (allergenFreeChecked) {
+                                    "Bebas alergen umum (Kacang, Seafood, Telur)"
+                                } else {
+                                    "Periksa kandungan alergen ke penyedia"
+                                }
+                            ) {
                                 Toast.makeText(
                                     context,
-                                    "Makanan berhasil dipublikasikan ke beranda!",
+                                    "Makanan berhasil dipublikasikan ke Supabase!",
                                     Toast.LENGTH_SHORT
                                 ).show()
                                 navigateBack()
@@ -885,7 +866,6 @@ private fun PhotoUploadSlot(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-            // Badge Hapus Foto
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -1024,12 +1004,10 @@ private fun MapRadiusPreviewCard(address: String) {
         color = Color(0xFFEDF2EC)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Ilustrasi Peta & Radius 15 Meter
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
 
-                // Blok taman/kampus
                 drawRoundRect(
                     color = Color(0xFFDCE8D8),
                     topLeft = Offset(w * 0.06f, h * 0.14f),
@@ -1043,7 +1021,6 @@ private fun MapRadiusPreviewCard(address: String) {
                     cornerRadius = CornerRadius(12f, 12f)
                 )
 
-                // Garis jalan
                 drawLine(
                     color = Color.White,
                     start = Offset(0f, h * 0.48f),
@@ -1057,7 +1034,6 @@ private fun MapRadiusPreviewCard(address: String) {
                     strokeWidth = 9.dp.toPx()
                 )
 
-                // Lingkaran radius 15m di titik pusat
                 val center = Offset(w * 0.5f, h * 0.5f)
                 drawCircle(
                     color = ShareBitePrimary.copy(alpha = 0.18f),
@@ -1085,7 +1061,6 @@ private fun MapRadiusPreviewCard(address: String) {
                 )
             }
 
-            // Label alamat & radius di bagian bawah peta
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

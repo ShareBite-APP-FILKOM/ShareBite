@@ -2,6 +2,7 @@ package com.app.sharebite.ui.screens.auth
 
 import android.content.Context
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -28,17 +30,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.app.sharebite.data.local.AppDatabase
 import com.app.sharebite.data.local.entity.UserEntity
 import com.app.sharebite.ui.theme.*
 import kotlinx.coroutines.launch
-import androidx.activity.compose.BackHandler
-import androidx.compose.runtime.saveable.rememberSaveable
 
 @Composable
 fun LoginScreen(
     subtitle: String = "",
-    actions: List<Pair<String, () -> Unit>> = emptyList()
+    actions: List<Pair<String, () -> Unit>> = emptyList(),
+    authViewModel: AuthViewModel = viewModel()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -48,7 +50,10 @@ fun LoginScreen(
     var password by rememberSaveable { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
-    var isLoading by remember { mutableStateOf(false) }
+    var isLocalLoading by remember { mutableStateOf(false) }
+
+    val displayError = errorMessage ?: authViewModel.errorMessage
+    val isProcessing = isLocalLoading || authViewModel.isLoading
 
     val navigateToHome: () -> Unit = {
         val action = actions.find { it.first.contains("Masuk", ignoreCase = true) }
@@ -59,6 +64,11 @@ fun LoginScreen(
     val navigateToRegister: () -> Unit = {
         val action = actions.find { it.first.contains("Daftar", ignoreCase = true) }
             ?: actions.getOrNull(1)
+        action?.second?.invoke()
+    }
+
+    val navigateToForgotPassword: () -> Unit = {
+        val action = actions.find { it.first.contains("Lupa", ignoreCase = true) }
         action?.second?.invoke()
     }
 
@@ -89,7 +99,6 @@ fun LoginScreen(
             .padding(horizontal = 20.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Tombol Back ke Landing Page
         AuthTopBackBar(onBackClick = navigateBack)
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -130,13 +139,13 @@ fun LoginScreen(
 
                 Spacer(modifier = Modifier.height(22.dp))
 
-                // Alamat Email
                 AuthInputField(
                     label = "Alamat Email",
                     value = email,
                     onValueChange = {
                         email = it
                         errorMessage = null
+                        authViewModel.clearError()
                     },
                     placeholder = "nama@email.com",
                     leadingIcon = Icons.Outlined.Email,
@@ -146,13 +155,13 @@ fun LoginScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Kata Sandi + Lupa Kata Sandi?
                 AuthInputField(
                     label = "Kata Sandi",
                     value = password,
                     onValueChange = {
                         password = it
                         errorMessage = null
+                        authViewModel.clearError()
                     },
                     placeholder = "Masukkan kata sandi",
                     leadingIcon = Icons.Outlined.Lock,
@@ -167,20 +176,17 @@ fun LoginScreen(
                             fontWeight = FontWeight.SemiBold,
                             color = ShareBiteDarkPurple,
                             modifier = Modifier.clickable {
-                                Toast.makeText(
-                                    context,
-                                    "Silakan hubungi admin atau daftar ulang akun demo.",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                authViewModel.clearError()
+                                navigateToForgotPassword()
                             }
                         )
                     }
                 )
 
-                if (errorMessage != null) {
+                if (displayError != null) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = errorMessage!!,
+                        text = displayError,
                         color = ShareBiteError,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -189,7 +195,7 @@ fun LoginScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // Tombol Masuk ke ShareBite
+                // Tombol Masuk ke ShareBite (Terhubung ke Supabase)
                 Button(
                     onClick = {
                         val cleanEmail = email.trim().lowercase()
@@ -197,35 +203,27 @@ fun LoginScreen(
                             cleanEmail.isEmpty() -> errorMessage = "Alamat email wajib diisi."
                             password.isEmpty() -> errorMessage = "Kata sandi wajib diisi."
                             else -> {
-                                isLoading = true
-                                scope.launch {
-                                    val user = userDao.getUserByEmail(cleanEmail)
-                                    val prefs = context.getSharedPreferences(
-                                        "sharebite_auth",
-                                        Context.MODE_PRIVATE
-                                    )
-                                    val savedPassword = prefs.getString("pwd_$cleanEmail", null)
+                                authViewModel.login(
+                                    context = context,
+                                    email = cleanEmail,
+                                    password = password
+                                ) {
+                                    context.getSharedPreferences("sharebite_auth", Context.MODE_PRIVATE)
+                                        .edit()
+                                        .putString("active_user_email", cleanEmail)
+                                        .apply()
 
-                                    isLoading = false
-                                    if (user == null) {
-                                        errorMessage =
-                                            "Email belum terdaftar. Silakan daftar akun terlebih dahulu."
-                                    } else if (savedPassword != null && savedPassword != password) {
-                                        errorMessage = "Kata sandi yang kamu masukkan salah."
-                                    } else {
-                                        saveActiveSession(user)
-                                        Toast.makeText(
-                                            context,
-                                            "Selamat datang, ${user.name}!",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                        navigateToHome()
-                                    }
+                                    Toast.makeText(
+                                        context,
+                                        "Berhasil masuk ke ShareBite!",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    navigateToHome()
                                 }
                             }
                         }
                     },
-                    enabled = !isLoading,
+                    enabled = !isProcessing,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
@@ -242,7 +240,7 @@ fun LoginScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (isLoading) "Memproses..." else "Masuk ke ShareBite",
+                        text = if (isProcessing) "Memproses..." else "Masuk ke ShareBite",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -250,7 +248,6 @@ fun LoginScreen(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
-                // Divider ATAU MASUK CEPAT DENGAN
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -276,10 +273,10 @@ fun LoginScreen(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                // Tombol Lanjutkan dengan Google
                 Surface(
                     onClick = {
                         scope.launch {
+                            isLocalLoading = true
                             val googleDemoUser = UserEntity(
                                 id = "user-google-demo",
                                 name = "Relawan ShareBite",
@@ -288,6 +285,7 @@ fun LoginScreen(
                             )
                             userDao.upsertUser(googleDemoUser)
                             saveActiveSession(googleDemoUser)
+                            isLocalLoading = false
                             Toast.makeText(
                                 context,
                                 "Masuk sebagai ${googleDemoUser.name}",
@@ -320,7 +318,6 @@ fun LoginScreen(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
-                // Link Paling Bawah: Belum punya akun? Daftar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Center,
@@ -346,7 +343,6 @@ fun LoginScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Footer Keamanan di bawah card
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
