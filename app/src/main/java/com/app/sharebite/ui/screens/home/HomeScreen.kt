@@ -51,6 +51,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.app.sharebite.ui.screens.pickup.rememberFoodPhoto
 import com.app.sharebite.ui.theme.Epilogue
 import com.app.sharebite.ui.theme.Manrope
 
@@ -75,7 +76,8 @@ data class HomeFoodUi(
     val condition: String,
     val imageRes: Int,
     val distanceKm: Double? = null,
-    val lowStock: Boolean = false
+    val lowStock: Boolean = false,
+    val photoPath: String? = null
 )
 
 // Preview data mirrors the seed records, not a live Room query.
@@ -251,7 +253,11 @@ private fun FoodCard(food: HomeFoodUi, onClick: () -> Unit) {
     val low = food.lowStock || unavailable
     Column(Modifier.fillMaxWidth().shadow(1.dp, shape).clip(shape).background(Color.White).clickable(role = Role.Button, onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-            if (food.imageRes != 0) {
+            val uploadedPhoto = rememberFoodPhoto(food.photoPath)
+            if (uploadedPhoto != null) {
+                Image(uploadedPhoto, contentDescription = food.name,
+                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else if (food.imageRes != 0) {
                 Image(painterResource(food.imageRes), contentDescription = food.name,
                     modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             } else {
@@ -418,6 +424,8 @@ private fun FoodEntity.toHomeUi(providerName: String): HomeFoodUi {
         deadline = formatHomeDeadline(pickupDeadline),
         condition = foodCondition.orEmpty(),
         imageRes = demo?.imageRes ?: 0,
+        photoPath = listOfNotNull(photoUrl1, photoUrl2, photoUrl3)
+            .firstOrNull { it.isNotBlank() },
         distanceKm = demo?.distanceKm,
         lowStock = availablePortions in 1..2 ||
                 (totalPortions > 0 && availablePortions.toDouble() / totalPortions <= 0.25)
