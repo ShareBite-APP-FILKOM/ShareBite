@@ -80,7 +80,7 @@ class UploadViewModel : ViewModel() {
                         }
                         if (uploadResp.isSuccessful) {
                             val publicUrl =
-                                "${SupabaseProvider.SUPABASE_URL}storage/v1/object/public/food-images/$fileName"
+                                "${SupabaseProvider.SUPABASE_URL.trimEnd('/')}/storage/v1/object/public/food-images/$fileName"
                             uploadedUrls.add(publicUrl)
                         } else {
                             val errBody = uploadResp.errorBody()?.string() ?: ""
