@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 data class EditProfileUiState(
     val isLoading: Boolean = true,
@@ -60,6 +61,9 @@ class EditProfileViewModel(
         loadProfile()
     }
 
+    private fun isValidUuid(value: String): Boolean =
+        runCatching { UUID.fromString(value) }.isSuccess
+
     /** Mengambil profil dari Supabase untuk mengisi form dengan data terbaru. */
     fun loadProfile() {
         if (loadJob?.isActive == true) return
@@ -73,6 +77,22 @@ class EditProfileViewModel(
                         ApiErrorType.UNAUTHORIZED,
                         "Sesi login tidak ditemukan. Silakan masuk kembali."
                     )
+                )
+            }
+            return
+        }
+
+        if (!isValidUuid(userId)) {
+            val name = sessionManager.getActiveUserName() ?: ""
+            val email = sessionManager.getActiveUserEmail() ?: ""
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isLoaded = true,
+                    name = name,
+                    email = email,
+                    originalName = name,
+                    originalPhone = "+62 812-3456-7890"
                 )
             }
             return
@@ -141,6 +161,21 @@ class EditProfileViewModel(
         if (!state.hasChanges) {
             viewModelScope.launch {
                 _events.send(EditProfileEvent.ShowMessage("Belum ada perubahan untuk disimpan."))
+            }
+            return
+        }
+
+        if (!isValidUuid(userId)) {
+            sessionManager.updateActiveUserName(state.name.trim())
+            _uiState.update {
+                it.copy(
+                    isSaving = false,
+                    originalName = state.name.trim(),
+                    originalPhone = state.phone.trim()
+                )
+            }
+            viewModelScope.launch {
+                _events.send(EditProfileEvent.Saved)
             }
             return
         }

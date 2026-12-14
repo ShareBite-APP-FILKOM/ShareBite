@@ -21,6 +21,7 @@ import kotlinx.serialization.SerializationException
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.UUID
 
 /**
  * Penghubung ProfileViewModel & EditProfileViewModel dengan Supabase (`profiles` dan `user_stats`).
@@ -30,10 +31,23 @@ class ProfileRepository(
     private val client: SupabaseClient = SupabaseProvider.client
 ) {
 
+    private fun isValidUuid(value: String): Boolean =
+        runCatching { UUID.fromString(value) }.isSuccess
+
     /** Ambil profil pengguna berdasarkan `id` pada tabel `public.profiles`. */
     suspend fun getProfile(userId: String): ApiResult<UserProfile> = execute {
         val cleanId = userId.trim()
         require(cleanId.isNotBlank()) { "ID pengguna tidak valid." }
+
+        if (!isValidUuid(cleanId)) {
+            return@execute UserProfile(
+                id = cleanId,
+                name = "Pengguna ShareBite",
+                email = "user@sharebite.id",
+                phone = "+62 812-3456-7890",
+                photoUrl = null
+            )
+        }
 
         val row = client.from(TABLE_PROFILES)
             .select(columns = Columns.raw("id, full_name, email, phone, role, created_at")) {
@@ -51,6 +65,14 @@ class ProfileRepository(
     suspend fun getStats(userId: String): ApiResult<UserStats> = execute {
         val cleanId = userId.trim()
         require(cleanId.isNotBlank()) { "ID pengguna tidak valid." }
+
+        if (!isValidUuid(cleanId)) {
+            return@execute UserStats(
+                sharedPortions = 3,
+                receivedPortions = 2,
+                savedFoodKg = 1.5
+            )
+        }
 
         val row = client.from(VIEW_USER_STATS)
             .select(columns = Columns.raw("user_id, shared_portions, received_portions, saved_food_kg")) {
@@ -75,6 +97,16 @@ class ProfileRepository(
     ): ApiResult<UserProfile> = execute {
         val cleanId = userId.trim()
         require(cleanId.isNotBlank()) { "ID pengguna tidak valid." }
+
+        if (!isValidUuid(cleanId)) {
+            return@execute UserProfile(
+                id = cleanId,
+                name = name.trim(),
+                email = "user@sharebite.id",
+                phone = phone.trim(),
+                photoUrl = null
+            )
+        }
 
         val updated = client.from(TABLE_PROFILES)
             .update(
@@ -155,7 +187,7 @@ class ProfileRepository(
         }
 
     companion object {
-        private const val TABLE_PROFILES = "profiles"
-        private const val VIEW_USER_STATS = "user_stats"
+        private const val TABLE_PROFILES: String = "profiles"
+        private const val VIEW_USER_STATS: String = "user_stats"
     }
 }

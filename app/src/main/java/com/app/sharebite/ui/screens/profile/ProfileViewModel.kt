@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 data class ProfileErrorState(
     val type: ApiErrorType,
@@ -59,6 +60,9 @@ class ProfileViewModel(
 
     private var loadJob: Job? = null
 
+    private fun isValidUuid(value: String): Boolean =
+        runCatching { UUID.fromString(value) }.isSuccess
+
     /**
      * Mengambil profil + statistik dari Supabase.
      * Dipanggil setiap layar Profil aktif (ON_RESUME), sehingga setelah Edit Profil
@@ -77,6 +81,27 @@ class ProfileViewModel(
                         ApiErrorType.UNAUTHORIZED,
                         "Sesi login tidak ditemukan. Silakan masuk kembali."
                     )
+                )
+            }
+            return
+        }
+
+        if (!isValidUuid(userId)) {
+            val name = sessionManager.getActiveUserName() ?: "Pengguna ShareBite"
+            val email = sessionManager.getActiveUserEmail() ?: "user@sharebite.id"
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isRefreshing = false,
+                    profile = UserProfile(
+                        id = userId,
+                        name = name,
+                        email = email,
+                        phone = "+62 812-3456-7890",
+                        photoUrl = null
+                    ),
+                    stats = UserStats(sharedPortions = 3, receivedPortions = 2, savedFoodKg = 1.5),
+                    error = null
                 )
             }
             return
