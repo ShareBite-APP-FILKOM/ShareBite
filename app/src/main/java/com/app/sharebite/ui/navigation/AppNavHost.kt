@@ -21,7 +21,6 @@ import com.app.sharebite.ui.screens.auth.*
 import com.app.sharebite.ui.screens.home.*
 import com.app.sharebite.ui.screens.pickup.*
 import com.app.sharebite.ui.screens.upload.*
-import com.app.sharebite.ui.screens.activity.*
 import com.app.sharebite.ui.screens.requests.*
 import com.app.sharebite.ui.screens.history.*
 import com.app.sharebite.ui.screens.notification.*
@@ -75,10 +74,14 @@ fun AppNavHost() {
 
     fun navigateMain(route: String) {
         navController.navigate(route) {
-            popUpTo(Screen.HOME)
+            popUpTo(Screen.HOME) {
+                inclusive = false
+            }
             launchSingleTop = true
         }
     }
+
+    val manageRequestsViewModel: ManageRequestsViewModel = viewModel()
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -216,18 +219,14 @@ fun AppNavHost() {
 
             // 7. ACTIVITY
             composable(Screen.ACTIVITY) {
-                ActivityScreen(
-                    actions = listOf(
-                        "Status Pengambilan" to {
-                            go(Screen.pickupStatus("demo-request-001"))
-                        },
-                        "Permintaan Masuk" to {
-                            go(Screen.INCOMING_REQUESTS)
-                        },
-                        "Notifikasi" to {
-                            go(Screen.NOTIFICATION)
+                ManageRequestsScreen(
+                    viewModel = manageRequestsViewModel,
+                    onBack = {
+                        navController.navigate(Screen.HOME) {
+                            popUpTo(Screen.HOME) { inclusive = true }
+                            launchSingleTop = true
                         }
-                    )
+                    }
                 )
             }
 
@@ -264,8 +263,7 @@ fun AppNavHost() {
 
             // 10. INCOMING REQUESTS
             composable(Screen.INCOMING_REQUESTS) {
-                val viewModel: ManageRequestsViewModel = viewModel()
-                ManageRequestsScreen(viewModel = viewModel)
+                ManageRequestsScreen(viewModel = manageRequestsViewModel)
             }
 
             // 11. REQUEST DETAIL
@@ -317,7 +315,9 @@ fun AppNavHost() {
 
             // 13. HISTORY
             composable(Screen.HISTORY) {
-                HistoryScreen()
+                HistoryScreen(
+                    viewModel = manageRequestsViewModel
+                )
             }
 
             // 14. NOTIFICATION

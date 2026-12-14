@@ -29,6 +29,7 @@ class ManageRequestsRepository {
     }
 
     private val mockRequests = mutableListOf(
+        // Active / Pending (Aktivitas - Permintaan Masuk)
         ManageRequestItem(
             pickupId = 1L,
             foodId = 101L,
@@ -43,12 +44,13 @@ class ManageRequestsRepository {
             requesterPhone = "081234567890",
             requestedQuantity = 2,
             availableQuantity = 10,
-            requestDate = "2026-12-14 10:00",
-            pickupDate = "2026-12-14 14:00",
+            requestDate = "14 Des 2026 - 10:00",
+            pickupDate = "14 Des 2026 - 14:00",
             status = PickupStatus.PENDING,
             direction = RequestDirection.INCOMING,
             isOwner = true
         ),
+        // Active / Confirmed (Aktivitas - Permintaan Masuk / Pengambilan)
         ManageRequestItem(
             pickupId = 2L,
             foodId = 102L,
@@ -59,21 +61,22 @@ class ManageRequestsRepository {
             ownerId = "demo-user-001",
             ownerName = "Dimas Anggara",
             requesterId = "demo-user-003",
-            requesterName = "Toko Roti Bu Siti",
+            requesterName = "Siti Rahma",
             requesterPhone = "081987654321",
             requestedQuantity = 1,
             availableQuantity = 6,
-            requestDate = "2026-12-14 09:30",
-            pickupDate = "2026-12-14 12:00",
+            requestDate = "14 Des 2026 - 09:30",
+            pickupDate = "14 Des 2026 - 12:00",
             status = PickupStatus.CONFIRMED,
             direction = RequestDirection.INCOMING,
             isOwner = true
         ),
+        // Active / Outgoing Pending (Aktivitas - Pengambilan Saya)
         ManageRequestItem(
             pickupId = 3L,
             foodId = 103L,
-            foodName = "Pisang Cavendish Segar",
-            foodDescription = "Pisang segar dalam kondisi baik.",
+            foodName = "Bubur Ayam Spesial",
+            foodDescription = "Bubur hangat dengan suwiran ayam.",
             foodImageUrl = null,
             foodLocation = "Lowokwaru, Malang",
             ownerId = "demo-user-002",
@@ -83,11 +86,72 @@ class ManageRequestsRepository {
             requesterPhone = "081234567890",
             requestedQuantity = 1,
             availableQuantity = 4,
-            requestDate = "2026-12-13 15:00",
-            pickupDate = "2026-12-13 17:00",
+            requestDate = "14 Des 2026 - 11:00",
+            pickupDate = "14 Des 2026 - 13:00",
             status = PickupStatus.PENDING,
             direction = RequestDirection.OUTGOING,
             isOwner = false
+        ),
+        // Finished / History (Riwayat)
+        ManageRequestItem(
+            pickupId = 4L,
+            foodId = 104L,
+            foodName = "Kue Basah Tradisional",
+            foodDescription = "Kue tradisional aneka rasa.",
+            foodImageUrl = null,
+            foodLocation = "Lowokwaru, Malang",
+            ownerId = "demo-user-001",
+            ownerName = "Dimas Anggara",
+            requesterId = "demo-user-004",
+            requesterName = "Budi Santoso",
+            requesterPhone = "081122334455",
+            requestedQuantity = 4,
+            availableQuantity = 4,
+            requestDate = "10 Nov 2024 - 11:00 WIB",
+            pickupDate = null,
+            status = PickupStatus.CANCELLED,
+            direction = RequestDirection.INCOMING,
+            isOwner = true
+        ),
+        ManageRequestItem(
+            pickupId = 5L,
+            foodId = 105L,
+            foodName = "Paket Buah Segar",
+            foodDescription = "Apel, jeruk, dan pisang pilihan.",
+            foodImageUrl = null,
+            foodLocation = "Blimbing, Malang",
+            ownerId = "demo-user-005",
+            ownerName = "Rian Hidayat",
+            requesterId = "demo-user-001",
+            requesterName = "Dimas Anggara",
+            requesterPhone = "081234567890",
+            requestedQuantity = 2,
+            availableQuantity = 5,
+            requestDate = "06 Nov 2024 - 09:30 WIB",
+            pickupDate = "06 Nov 2024 - 10:00 WIB",
+            status = PickupStatus.COMPLETED,
+            direction = RequestDirection.OUTGOING,
+            isOwner = false
+        ),
+        ManageRequestItem(
+            pickupId = 6L,
+            foodId = 106L,
+            foodName = "Soto Ayam Lamongan",
+            foodDescription = "Soto ayam hangat dengan kuah segar.",
+            foodImageUrl = null,
+            foodLocation = "Dinoyo, Malang",
+            ownerId = "demo-user-001",
+            ownerName = "Dimas Anggara",
+            requesterId = "demo-user-006",
+            requesterName = "Warung Soto Cak Amir",
+            requesterPhone = "081234567890",
+            requestedQuantity = 1,
+            availableQuantity = 3,
+            requestDate = "04 Nov 2024 - 12:00 WIB",
+            pickupDate = "04 Nov 2024 - 13:00 WIB",
+            status = PickupStatus.COMPLETED,
+            direction = RequestDirection.INCOMING,
+            isOwner = true
         )
     )
 
