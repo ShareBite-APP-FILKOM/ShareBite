@@ -1,5 +1,6 @@
 package com.example.sharebite.data.repository
 
+import android.util.Log
 import com.example.sharebite.data.model.ManageRequestItem
 import com.example.sharebite.data.model.PickupRequestDto
 import com.example.sharebite.data.model.PickupStatus
@@ -325,6 +326,7 @@ class ManageRequestsRepository {
 
             if (currentUserId != null) {
                 try {
+                    Log.d("SupabaseRepo", "Attempting to update request status for pickup $pickupId to $mappedStatus in Supabase")
                     val existingList = client.from("pickups")
                         .select(
                             columns = Columns.raw(
@@ -347,9 +349,10 @@ class ManageRequestsRepository {
                                     eq("id", pickupId)
                                 }
                             }
+                        Log.d("SupabaseRepo", "Successfully updated request status for pickup $pickupId to $mappedStatus in Supabase")
                     }
-                } catch (_: Exception) {
-                    // Fall back to mock update
+                } catch (e: Exception) {
+                    Log.e("SupabaseRepo", "Failed to update request status in Supabase: ${e.message}", e)
                 }
             }
 
@@ -374,6 +377,31 @@ class ManageRequestsRepository {
                     direction = RequestDirection.INCOMING,
                     isOwner = true
                 ).also { mockRequests.add(it) }
+        }
+    }
+
+    suspend fun deletePickup(pickupId: Long): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            mockRequests.removeAll { it.pickupId == pickupId }
+            try {
+                Log.d("SupabaseRepo", "Attempting to delete pickup $pickupId from Supabase")
+                client.from("pickups").delete {
+                    filter {
+                        eq("id", pickupId)
+                    }
+                }
+                Log.d("SupabaseRepo", "Successfully deleted pickup $pickupId from Supabase")
+            } catch (e: Exception) {
+                Log.e("SupabaseRepo", "Failed to delete pickup $pickupId from Supabase: ${e.message}", e)
+            }
+            Unit
+        }
+    }
+
+    suspend fun setFavorite(pickupId: Long, isFavorite: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            Log.d("SupabaseRepo", "Toggled local favorite for pickup $pickupId to $isFavorite")
+            Unit
         }
     }
 }

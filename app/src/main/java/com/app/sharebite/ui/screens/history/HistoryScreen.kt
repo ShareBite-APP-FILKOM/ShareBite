@@ -49,12 +49,10 @@ fun HistoryScreen(
     viewModel: ManageRequestsViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val favoriteIds by viewModel.favoriteIds.collectAsState()
 
     var selectedCategory by remember { mutableStateOf(HistoryCategory.GIVEN) }
     var selectedFilter by remember { mutableStateOf(HistoryFilter.ALL) }
-    
-    // Set of favorite pickup IDs
-    var favoriteIds by remember { mutableStateOf(setOf<Long>()) }
 
     // Dialog states
     var itemToDelete by remember { mutableStateOf<ManageRequestItem?>(null) }
@@ -250,11 +248,7 @@ fun HistoryScreen(
                                 item = item,
                                 isFavorite = isFav,
                                 onToggleFavorite = {
-                                    favoriteIds = if (isFav) {
-                                        favoriteIds - item.pickupId
-                                    } else {
-                                        favoriteIds + item.pickupId
-                                    }
+                                    viewModel.toggleFavorite(item.pickupId)
                                 },
                                 onDelete = {
                                     itemToDelete = item
@@ -333,6 +327,7 @@ fun HistoryScreen(
                     Button(
                         onClick = {
                             itemToDelete?.let { target ->
+                                viewModel.deleteRequest(target.pickupId)
                                 localItems = localItems.filter { it.pickupId != target.pickupId }
                             }
                             showDeleteDialog = false
@@ -577,7 +572,7 @@ private fun HistoryCardItem(
                             imageVector = Icons.Outlined.Delete,
                             contentDescription = "Hapus",
                             tint = ShareBiteTextSecondary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }

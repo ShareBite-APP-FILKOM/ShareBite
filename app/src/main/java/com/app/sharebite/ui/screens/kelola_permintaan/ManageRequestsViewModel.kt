@@ -60,6 +60,9 @@ class ManageRequestsViewModel(
     private val _uiState = MutableStateFlow(ManageRequestsUiState(isLoading = true))
     val uiState: StateFlow<ManageRequestsUiState> = _uiState.asStateFlow()
 
+    private val _favoriteIds = MutableStateFlow<Set<Long>>(emptySet())
+    val favoriteIds: StateFlow<Set<Long>> = _favoriteIds.asStateFlow()
+
     private val _feedbackEvent = MutableSharedFlow<String>()
     val feedbackEvent: SharedFlow<String> = _feedbackEvent.asSharedFlow()
 
@@ -149,6 +152,31 @@ class ManageRequestsViewModel(
             reason = null,
             successMessage = "Pengambilan makanan berhasil diselesaikan."
         )
+    }
+
+    fun deleteRequest(pickupId: Long) {
+        viewModelScope.launch {
+            repository.deletePickup(pickupId)
+                .onSuccess {
+                    _uiState.update { state ->
+                        state.copy(items = state.items.filter { it.pickupId != pickupId })
+                    }
+                    _feedbackEvent.emit("Riwayat berhasil dihapus.")
+                }
+                .onFailure {
+                    _feedbackEvent.emit("Gagal menghapus riwayat.")
+                }
+        }
+    }
+
+    fun toggleFavorite(pickupId: Long) {
+        viewModelScope.launch {
+            val current = _favoriteIds.value
+            val isFav = current.contains(pickupId)
+            val updated = if (isFav) current - pickupId else current + pickupId
+            _favoriteIds.value = updated
+            repository.setFavorite(pickupId, !isFav)
+        }
     }
 
     private fun submitStatusChange(
