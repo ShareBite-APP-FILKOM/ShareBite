@@ -10,7 +10,6 @@ import com.app.sharebite.data.common.ApiErrorType
 import com.app.sharebite.data.common.ApiResult
 import com.app.sharebite.data.model.UserProfile
 import com.app.sharebite.data.model.UserStats
-import com.app.sharebite.data.remote.ApiProvider
 import com.app.sharebite.data.repository.ProfileRepository
 import com.app.sharebite.data.session.SessionManager
 import kotlinx.coroutines.Job
@@ -61,7 +60,7 @@ class ProfileViewModel(
     private var loadJob: Job? = null
 
     /**
-     * Mengambil profil + statistik dari API.
+     * Mengambil profil + statistik dari Supabase.
      * Dipanggil setiap layar Profil aktif (ON_RESUME), sehingga setelah Edit Profil
      * tampilan otomatis terbarui.
      */
@@ -141,11 +140,13 @@ class ProfileViewModel(
         _uiState.update { it.copy(showLogoutDialog = false) }
     }
 
-    /** Keluar akun: hapus sesi lokal lalu minta UI kembali ke halaman Welcome. */
+    /** Keluar akun: hapus sesi Supabase & lokal lalu minta UI kembali ke halaman Welcome. */
     fun confirmLogout() {
-        sessionManager.clearSession()
-        _uiState.update { it.copy(showLogoutDialog = false) }
-        viewModelScope.launch { _events.send(ProfileEvent.LoggedOut) }
+        viewModelScope.launch {
+            sessionManager.signOutSupabaseAndClear()
+            _uiState.update { it.copy(showLogoutDialog = false) }
+            _events.send(ProfileEvent.LoggedOut)
+        }
     }
 
     companion object {
@@ -153,7 +154,7 @@ class ProfileViewModel(
             initializer {
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as Application
                 ProfileViewModel(
-                    repository = ProfileRepository(ApiProvider.api),
+                    repository = ProfileRepository(),
                     sessionManager = SessionManager(app)
                 )
             }

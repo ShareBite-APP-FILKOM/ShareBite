@@ -1,7 +1,7 @@
 package com.app.sharebite.data.model
 
-import com.app.sharebite.data.remote.dto.UserDto
-import com.app.sharebite.data.remote.dto.UserStatsDto
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
 /** Model profil yang dipakai UI. */
 data class UserProfile(
@@ -19,19 +19,49 @@ data class UserStats(
     val savedFoodKg: Double
 )
 
-fun UserDto.toUserProfile(): UserProfile {
-    // Gson dapat mengisi null walau tipenya String; variabel nullable ini membuatnya aman.
-    val safePhone: String? = phone
-    return UserProfile(
-        id = id,
-        name = name.trim(),
-        email = email.trim(),
-        phone = safePhone?.trim().orEmpty(),
-        photoUrl = photoUrl?.takeIf { it.isNotBlank() }
-    )
-}
+/** Representasi baris tabel `public.profiles` sesuai struktur kolom di Supabase. */
+@Serializable
+data class SupabaseProfileRow(
+    val id: String,
+    @SerialName("full_name")
+    val fullName: String = "",
+    val email: String = "",
+    val phone: String = "",
+    val role: String? = null,
+    @SerialName("created_at")
+    val createdAt: String? = null
+)
 
-fun UserStatsDto.toUserStats(): UserStats = UserStats(
+/** Payload update tabel `public.profiles` (hanya `full_name` dan `phone`; `email` tidak diubah). */
+@Serializable
+data class SupabaseProfileUpdate(
+    @SerialName("full_name")
+    val fullName: String,
+    val phone: String
+)
+
+/** Representasi baris view `public.user_stats` pada Supabase. */
+@Serializable
+data class SupabaseUserStatsRow(
+    @SerialName("user_id")
+    val userId: String? = null,
+    @SerialName("shared_portions")
+    val sharedPortions: Int = 0,
+    @SerialName("received_portions")
+    val receivedPortions: Int = 0,
+    @SerialName("saved_food_kg")
+    val savedFoodKg: Double = 0.0
+)
+
+fun SupabaseProfileRow.toUserProfile(): UserProfile = UserProfile(
+    id = id,
+    name = fullName.trim(),
+    email = email.trim(),
+    phone = phone.trim(),
+    photoUrl = null
+)
+
+fun SupabaseUserStatsRow.toUserStats(): UserStats = UserStats(
     sharedPortions = sharedPortions,
     receivedPortions = receivedPortions,
     savedFoodKg = savedFoodKg

@@ -8,7 +8,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.app.sharebite.data.common.ApiErrorType
 import com.app.sharebite.data.common.ApiResult
-import com.app.sharebite.data.remote.ApiProvider
 import com.app.sharebite.data.repository.ProfileRepository
 import com.app.sharebite.data.session.SessionManager
 import kotlinx.coroutines.Job
@@ -61,7 +60,7 @@ class EditProfileViewModel(
         loadProfile()
     }
 
-    /** GET users/{id}: mengisi form dengan data terbaru dari server. */
+    /** Mengambil profil dari Supabase untuk mengisi form dengan data terbaru. */
     fun loadProfile() {
         if (loadJob?.isActive == true) return
 
@@ -119,7 +118,7 @@ class EditProfileViewModel(
         _uiState.update { it.copy(phone = value, phoneError = null) }
     }
 
-    /** Validasi lalu PATCH users/{id}. */
+    /** Validasi lalu update profil di Supabase (`public.profiles`). */
     fun saveProfile() {
         val state = _uiState.value
         if (state.isSaving || !state.isLoaded) return
@@ -178,7 +177,7 @@ class EditProfileViewModel(
             initializer {
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as Application
                 EditProfileViewModel(
-                    repository = ProfileRepository(ApiProvider.api),
+                    repository = ProfileRepository(),
                     sessionManager = SessionManager(app)
                 )
             }

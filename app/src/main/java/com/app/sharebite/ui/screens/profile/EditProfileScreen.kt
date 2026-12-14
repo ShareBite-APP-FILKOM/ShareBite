@@ -84,7 +84,7 @@ private val SuccessText = Color(0xFF2E7D32)
 
 /**
  * Halaman Edit Profil. Nama dan telepon dapat diubah, email terkunci.
- * Data dimuat dan disimpan lewat EditProfileViewModel -> Repository -> Retrofit.
+ * Data dimuat dan disimpan lewat EditProfileViewModel -> ProfileRepository -> Supabase.
  */
 @Composable
 fun EditProfileScreen(
