@@ -8,6 +8,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import android.content.Context
+import android.widget.Toast
+import com.app.sharebite.data.remote.SupabaseProvider
+import io.github.jan.supabase.auth.auth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -31,6 +39,8 @@ import com.app.sharebite.ui.screens.profile.*
 fun AppNavHost() {
 
     val navController = rememberNavController()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val backStackEntry by
     navController.currentBackStackEntryAsState()
@@ -362,11 +372,29 @@ fun AppNavHost() {
                             go(Screen.NOTIFICATION)
                         },
                         "Keluar Akun (Demo)" to {
-                            navController.navigate(Screen.WELCOME) {
-                                popUpTo(navController.graph.id) {
-                                    inclusive = true
+                            scope.launch {
+                                try {
+                                    val auth = SupabaseProvider.client.auth
+                                    auth.awaitInitialization()
+                                    if (auth.currentSessionOrNull() != null) {
+                                        auth.signOut()
+                                    }
+                                    context.getSharedPreferences("sharebite_auth", Context.MODE_PRIVATE)
+                                        .edit()
+                                        .remove("active_user_id")
+                                        .remove("access_token")
+                                        .apply()
+                                    navController.navigate(Screen.WELCOME) {
+                                        popUpTo(navController.graph.id) {
+                                            inclusive = true
+                                        }
+                                        launchSingleTop = true
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "Gagal keluar. Coba lagi.", Toast.LENGTH_SHORT).show()
                                 }
-                                launchSingleTop = true
                             }
                         }
                     )
