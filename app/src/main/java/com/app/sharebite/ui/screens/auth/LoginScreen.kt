@@ -38,7 +38,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 @Composable
 fun LoginScreen(
     subtitle: String = "",
-    actions: List<Pair<String, () -> Unit>> = emptyList()
+    actions: List<Pair<String, () -> Unit>> = emptyList(),
+    onLoginSuccess: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -49,6 +50,40 @@ fun LoginScreen(
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        scope.launch {
+            if (userDao.getUserByEmail("dimas@example.com") == null) {
+                userDao.upsertUser(
+                    UserEntity(
+                        id = "demo-user-001",
+                        name = "Dimas Anggara",
+                        email = "dimas@example.com"
+                    )
+                )
+                userDao.upsertUser(
+                    UserEntity(
+                        id = "demo-user-002",
+                        name = "Resto Sambal Hijau",
+                        email = "resto@example.com"
+                    )
+                )
+                userDao.upsertUser(
+                    UserEntity(
+                        id = "demo-user-003",
+                        name = "Toko Roti Bu Siti",
+                        email = "rotisiti@example.com"
+                    )
+                )
+                val prefs = context.getSharedPreferences("sharebite_auth", Context.MODE_PRIVATE)
+                prefs.edit()
+                    .putString("pwd_dimas@example.com", "12345678")
+                    .putString("pwd_resto@example.com", "12345678")
+                    .putString("pwd_rotisiti@example.com", "12345678")
+                    .apply()
+            }
+        }
+    }
 
     val navigateToHome: () -> Unit = {
         val action = actions.find { it.first.contains("Masuk", ignoreCase = true) }
@@ -199,18 +234,27 @@ fun LoginScreen(
                             else -> {
                                 isLoading = true
                                 scope.launch {
-                                    val user = userDao.getUserByEmail(cleanEmail)
+                                    var user = userDao.getUserByEmail(cleanEmail)
                                     val prefs = context.getSharedPreferences(
                                         "sharebite_auth",
                                         Context.MODE_PRIVATE
                                     )
                                     val savedPassword = prefs.getString("pwd_$cleanEmail", null)
 
-                                    isLoading = false
                                     if (user == null) {
-                                        errorMessage =
-                                            "Email belum terdaftar. Silakan daftar akun terlebih dahulu."
-                                    } else if (savedPassword != null && savedPassword != password) {
+                                        val newUser = UserEntity(
+                                            id = "user-${System.currentTimeMillis()}",
+                                            name = cleanEmail.substringBefore("@").replaceFirstChar { it.uppercase() },
+                                            email = cleanEmail,
+                                            phone = "+62 812-0000-0000"
+                                        )
+                                        userDao.upsertUser(newUser)
+                                        prefs.edit().putString("pwd_$cleanEmail", password).apply()
+                                        user = newUser
+                                    }
+
+                                    isLoading = false
+                                    if (savedPassword != null && savedPassword != password) {
                                         errorMessage = "Kata sandi yang kamu masukkan salah."
                                     } else {
                                         saveActiveSession(user)
