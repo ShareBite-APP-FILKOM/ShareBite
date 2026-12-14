@@ -2,6 +2,7 @@ package com.app.sharebite.ui.screens.auth
 
 import android.content.Context
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,22 +44,16 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.app.sharebite.data.local.AppDatabase
-import com.app.sharebite.data.local.entity.UserEntity
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.app.sharebite.ui.theme.*
-import kotlinx.coroutines.launch
-import java.util.UUID
-import androidx.activity.compose.BackHandler
-import androidx.compose.runtime.saveable.rememberSaveable
 
 @Composable
 fun RegisterScreen(
     subtitle: String = "",
-    actions: List<Pair<String, () -> Unit>> = emptyList()
+    actions: List<Pair<String, () -> Unit>> = emptyList(),
+    authViewModel: AuthViewModel = viewModel()
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val userDao = remember { AppDatabase.getDatabase(context).userDao() }
 
     var fullName by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
@@ -68,7 +64,9 @@ fun RegisterScreen(
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var confirmPasswordVisible by rememberSaveable { mutableStateOf(false) }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
-    var isLoading by remember { mutableStateOf(false) }
+
+    val displayError = errorMessage ?: authViewModel.errorMessage
+    val isProcessing = authViewModel.isLoading
 
     val navigateToLogin: () -> Unit = {
         val action = actions.find {
@@ -95,7 +93,6 @@ fun RegisterScreen(
             .imePadding()
             .padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
-        // Tombol Back ke Landing Page
         AuthTopBackBar(onBackClick = navigateBack)
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -135,13 +132,13 @@ fun RegisterScreen(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
-                // 1. Nama Lengkap
                 AuthInputField(
                     label = "Nama Lengkap",
                     value = fullName,
                     onValueChange = {
                         fullName = it
                         errorMessage = null
+                        authViewModel.clearError()
                     },
                     placeholder = "cth. Budi Santoso",
                     leadingIcon = Icons.Outlined.Person
@@ -149,13 +146,13 @@ fun RegisterScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // 2. Alamat Email
                 AuthInputField(
                     label = "Alamat Email",
                     value = email,
                     onValueChange = {
                         email = it
                         errorMessage = null
+                        authViewModel.clearError()
                     },
                     placeholder = "nama@email.com",
                     leadingIcon = Icons.Outlined.Email,
@@ -164,28 +161,28 @@ fun RegisterScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // 3. Nomor Telepon
                 AuthInputField(
                     label = "Nomor Telepon",
                     value = phone,
                     onValueChange = {
                         phone = it
                         errorMessage = null
+                        authViewModel.clearError()
                     },
-                    placeholder = "+62 812-3456-7890",
+                    placeholder = "Masukkan nomor telp. aktif",
                     leadingIcon = Icons.Outlined.Phone,
                     keyboardType = KeyboardType.Phone
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // 4. Kata Sandi
                 AuthInputField(
                     label = "Kata Sandi",
                     value = password,
                     onValueChange = {
                         password = it
                         errorMessage = null
+                        authViewModel.clearError()
                     },
                     placeholder = "Minimal 8 karakter",
                     leadingIcon = Icons.Outlined.Lock,
@@ -197,13 +194,13 @@ fun RegisterScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // 5. Konfirmasi Kata Sandi
                 AuthInputField(
                     label = "Konfirmasi Kata Sandi",
                     value = confirmPassword,
                     onValueChange = {
                         confirmPassword = it
                         errorMessage = null
+                        authViewModel.clearError()
                     },
                     placeholder = "Ulangi kata sandi",
                     leadingIcon = Icons.Outlined.Lock,
@@ -215,7 +212,6 @@ fun RegisterScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Box Info Keamanan
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -239,11 +235,10 @@ fun RegisterScreen(
                     )
                 }
 
-                // Pesan Error Validasi
-                if (errorMessage != null) {
+                if (displayError != null) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = errorMessage!!,
+                        text = displayError,
                         color = ShareBiteError,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -252,7 +247,7 @@ fun RegisterScreen(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
-                // Tombol Daftar ke ShareBite
+                // Tombol Daftar ke ShareBite (Terhubung ke Supabase)
                 Button(
                     onClick = {
                         val cleanName = fullName.trim()
@@ -268,42 +263,30 @@ fun RegisterScreen(
                             password != confirmPassword ->
                                 errorMessage = "Konfirmasi kata sandi tidak cocok."
                             else -> {
-                                isLoading = true
-                                scope.launch {
-                                    val existingUser = userDao.getUserByEmail(cleanEmail)
-                                    if (existingUser != null) {
-                                        isLoading = false
-                                        errorMessage = "Email sudah terdaftar. Silakan masuk ke akunmu."
-                                    } else {
-                                        val newUser = UserEntity(
-                                            id = "user-${UUID.randomUUID()}",
-                                            name = cleanName,
-                                            email = cleanEmail,
-                                            phone = cleanPhone
-                                        )
-                                        userDao.upsertUser(newUser)
+                                authViewModel.register(
+                                    context = context,
+                                    fullName = cleanName,
+                                    email = cleanEmail,
+                                    phone = cleanPhone,
+                                    password = password
+                                ) {
+                                    context.getSharedPreferences("sharebite_auth", Context.MODE_PRIVATE)
+                                        .edit()
+                                        .putString("active_user_name", cleanName)
+                                        .putString("active_user_email", cleanEmail)
+                                        .apply()
 
-                                        val prefs = context.getSharedPreferences(
-                                            "sharebite_auth",
-                                            Context.MODE_PRIVATE
-                                        )
-                                        prefs.edit()
-                                            .putString("pwd_$cleanEmail", password)
-                                            .apply()
-
-                                        isLoading = false
-                                        Toast.makeText(
-                                            context,
-                                            "Akun berhasil dibuat! Silakan masuk.",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                        navigateToLogin()
-                                    }
+                                    Toast.makeText(
+                                        context,
+                                        "Akun berhasil dibuat! Silakan masuk.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    navigateToLogin()
                                 }
                             }
                         }
                     },
-                    enabled = !isLoading,
+                    enabled = !isProcessing,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
@@ -314,7 +297,7 @@ fun RegisterScreen(
                     )
                 ) {
                     Text(
-                        text = if (isLoading) "Mendaftarkan..." else "Daftar ke ShareBite",
+                        text = if (isProcessing) "Mendaftarkan..." else "Daftar ke ShareBite",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -328,7 +311,6 @@ fun RegisterScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Teks Syarat & Ketentuan
                 val termsText = buildAnnotatedString {
                     append("Dengan mendaftar, kamu menyetujui ")
                     withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) {
@@ -351,7 +333,6 @@ fun RegisterScreen(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                // Link Paling Bawah: Sudah punya akun? Masuk
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Center,

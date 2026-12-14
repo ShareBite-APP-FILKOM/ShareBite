@@ -133,8 +133,18 @@ fun AppNavHost() {
                         "Daftar Akun" to {
                             go(Screen.REGISTER)
                         },
+                        "Lupa Kata Sandi" to {
+                            go("forgot_password")
+                        },
                         "Kembali" to { backToWelcome() }
                     )
+                )
+            }
+
+            // 2B. FORGOT PASSWORD
+            composable("forgot_password") {
+                ForgotPasswordScreen(
+                    onBackToLogin = { back() }
                 )
             }
 
