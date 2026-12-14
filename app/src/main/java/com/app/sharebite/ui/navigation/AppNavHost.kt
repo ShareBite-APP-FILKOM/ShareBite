@@ -55,6 +55,15 @@ fun AppNavHost() {
         navController.popBackStack()
     }
 
+    fun backToWelcome() {
+        navController.navigate(Screen.WELCOME) {
+            popUpTo(Screen.WELCOME) {
+                inclusive = true
+            }
+            launchSingleTop = true
+        }
+    }
+
     fun openHome() {
         navController.navigate(Screen.HOME) {
             popUpTo(Screen.WELCOME) {
@@ -118,7 +127,7 @@ fun AppNavHost() {
                 )
             }
 
-            // 2. LOGIN
+// 2. LOGIN
             composable(Screen.LOGIN) {
                 LoginScreen(
                     onLoginSuccess = { openHome() },
@@ -127,7 +136,7 @@ fun AppNavHost() {
                         "Daftar Akun" to {
                             go(Screen.REGISTER)
                         },
-                        "Kembali" to { back() }
+                        "Kembali" to { backToWelcome() }
                     )
                 )
             }
@@ -138,7 +147,7 @@ fun AppNavHost() {
                         "Daftar (Demo)" to {
                             go(Screen.LOGIN)
                         },
-                        "Kembali" to { back() }
+                        "Kembali" to { backToWelcome() }
                     )
                 )
             }
