@@ -9,13 +9,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-
 import com.app.sharebite.ui.screens.welcome.*
 import com.app.sharebite.ui.screens.auth.*
 import com.app.sharebite.ui.screens.home.*
@@ -26,6 +26,8 @@ import com.app.sharebite.ui.screens.requests.*
 import com.app.sharebite.ui.screens.history.*
 import com.app.sharebite.ui.screens.notification.*
 import com.app.sharebite.ui.screens.profile.*
+import com.example.sharebite.ui.screens.kelola_permintaan.ManageRequestsScreen
+import com.example.sharebite.ui.screens.kelola_permintaan.ManageRequestsViewModel
 
 @Composable
 fun AppNavHost() {
@@ -119,6 +121,7 @@ fun AppNavHost() {
             // 2. LOGIN
             composable(Screen.LOGIN) {
                 LoginScreen(
+                    onLoginSuccess = { openHome() },
                     actions = listOf(
                         "Masuk (Demo)" to { openHome() },
                         "Daftar Akun" to {
@@ -128,7 +131,6 @@ fun AppNavHost() {
                     )
                 )
             }
-
             // 3. REGISTER
             composable(Screen.REGISTER) {
                 RegisterScreen(
@@ -253,19 +255,8 @@ fun AppNavHost() {
 
             // 10. INCOMING REQUESTS
             composable(Screen.INCOMING_REQUESTS) {
-                IncomingRequestsScreen(
-                    actions = listOf(
-                        "Tinjau Permintaan" to {
-                            go(Screen.requestDetail("demo-request-001"))
-                        },
-                        "Selesaikan Pengambilan" to {
-                            go(Screen.handover("demo-request-002"))
-                        },
-                        "Pengambilan Saya" to {
-                            navigateMain(Screen.ACTIVITY)
-                        }
-                    )
-                )
+                val viewModel: ManageRequestsViewModel = viewModel()
+                ManageRequestsScreen(viewModel = viewModel)
             }
 
             // 11. REQUEST DETAIL
