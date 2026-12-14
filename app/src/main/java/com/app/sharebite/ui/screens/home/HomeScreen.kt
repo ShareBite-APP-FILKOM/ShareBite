@@ -34,19 +34,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.widget.Toast
 import com.app.sharebite.R
-import com.app.sharebite.data.local.AppDatabase
-import com.app.sharebite.data.local.DummyData
-import com.app.sharebite.data.local.entity.FoodEntity
+import com.app.sharebite.data.remote.SupabaseProvider
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Columns
+import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.collect
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
+import coil3.compose.SubcomposeAsyncImage
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -64,7 +62,7 @@ private val Lavender = Color(0xFFE9DFF1)
 private val Gold = Color(0xFFFFDF93)
 private val Red = Color(0xFFBA1A1A)
 
-// UI model; HomeRoute maps the live Room data to this model.
+// UI model; HomeRoute maps the live Supabase data to this model.
 data class HomeFoodUi(
     val id: String,
     val name: String,
@@ -118,7 +116,7 @@ fun HomeScreen(
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf("Semua") }
-    var sort by rememberSaveable { mutableStateOf("Terdekat") }
+    var sort by rememberSaveable { mutableStateOf("Terbaru") }
     var menuOpen by remember { mutableStateOf(false) }
     val filtered = foods.filter { food ->
         (selected == "Semua" || food.category == selected) &&
@@ -128,7 +126,7 @@ fun HomeScreen(
         when (sort) {
             "Porsi terbanyak" -> list.sortedByDescending { it.availablePortions }
             "Nama A-Z" -> list.sortedBy { it.name.lowercase() }
-            else -> list.sortedBy { it.distanceKm ?: Double.MAX_VALUE }
+            else -> list
         }
     }
     val legacyDetail = actions.firstOrNull { it.first.contains("detail", ignoreCase = true) }?.second
@@ -170,7 +168,7 @@ fun HomeScreen(
                             HomeIcon(R.drawable.sb_home_filter, 18, description = "Urutkan makanan")
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            listOf("Terdekat", "Porsi terbanyak", "Nama A-Z").forEach { option ->
+                            listOf("Terbaru", "Porsi terbanyak", "Nama A-Z").forEach { option ->
                                 DropdownMenuItem(text = { HomeLabel(option, 14) }, onClick = { sort = option; menuOpen = false })
                             }
                         }
@@ -193,7 +191,7 @@ fun HomeScreen(
                 }
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    HomeLabel("Makanan Tersedia\nTerdekat", 18, weight = FontWeight.SemiBold, heading = true, line = 24, modifier = Modifier.weight(1f))
+                    HomeLabel("Makanan Tersedia", 18, weight = FontWeight.SemiBold, heading = true, line = 24, modifier = Modifier.weight(1f))
                     Row(Modifier.width(129.dp).clip(CircleShape).background(Pale).padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         HomeIcon(R.drawable.sb_home_radius, 14)
@@ -253,8 +251,26 @@ private fun FoodCard(food: HomeFoodUi, onClick: () -> Unit) {
     val low = food.lowStock || unavailable
     Column(Modifier.fillMaxWidth().shadow(1.dp, shape).clip(shape).background(Color.White).clickable(role = Role.Button, onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-            val uploadedPhoto = rememberFoodPhoto(food.photoPath)
-            if (uploadedPhoto != null) {
+            val remoteUrl = food.photoPath?.takeIf { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
+            val uploadedPhoto = if (remoteUrl == null) rememberFoodPhoto(food.photoPath) else null
+            if (remoteUrl != null) {
+                SubcomposeAsyncImage(
+                    model = remoteUrl,
+                    contentDescription = food.name,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    loading = {
+                        Box(Modifier.fillMaxSize().background(Pale), contentAlignment = Alignment.Center) {
+                            HomeLabel("Memuat foto...", 14, Muted)
+                        }
+                    },
+                    error = {
+                        Box(Modifier.fillMaxSize().background(Pale), contentAlignment = Alignment.Center) {
+                            HomeLabel("Foto belum tersedia", 14, Muted)
+                        }
+                    }
+                )
+            } else if (uploadedPhoto != null) {
                 Image(uploadedPhoto, contentDescription = food.name,
                     modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             } else if (food.imageRes != 0) {
@@ -333,69 +349,99 @@ private fun HomeLabel(text: String, size: Int, color: Color = Ink, weight: FontW
 }
 
 
-// Temporary local demo integration. When authentication and the online backend
-// are ready, pass the signed-in user ID and move the seed to demo/test setup.
-private data class HomeRoomState(
+// API models match the current public Supabase schema, not local Room IDs.
+@Serializable
+private data class HomeRemoteCategory(
+    @SerialName("category_name") val name: String
+)
+
+@Serializable
+private data class HomeRemoteProfile(
+    @SerialName("full_name") val fullName: String
+)
+
+@Serializable
+private data class HomeRemoteFood(
+    val id: Long,
+    @SerialName("user_id") val providerId: String? = null,
+    @SerialName("food_name") val name: String,
+    val quantity: Int,
+    @SerialName("total_quantity") val totalQuantity: Int? = null,
+    @SerialName("image_url") val imageUrl: String? = null,
+    @SerialName("image_url_2") val imageUrl2: String? = null,
+    @SerialName("image_url_3") val imageUrl3: String? = null,
+    val location: String? = null,
+    @SerialName("expired_at") val expiredAt: String? = null,
+    @SerialName("food_condition") val condition: String? = null,
+    val categories: HomeRemoteCategory? = null
+)
+
+private data class HomeOnlineState(
     val foods: List<HomeFoodUi> = emptyList(),
     val userName: String = "Pengguna",
     val isLoading: Boolean = true,
     val errorMessage: String? = null
 )
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 fun HomeRoute(
     onFoodClick: (String) -> Unit,
     onNotificationClick: () -> Unit
 ) {
-    val context = LocalContext.current.applicationContext
-    val database = remember(context) { AppDatabase.getDatabase(context) }
-    var state by remember { mutableStateOf(HomeRoomState()) }
+    val client = remember { SupabaseProvider.client }
+    var state by remember { mutableStateOf(HomeOnlineState()) }
     var retry by remember { mutableStateOf(0) }
 
-    LaunchedEffect(database, retry) {
-        state = HomeRoomState()
+    LaunchedEffect(client, retry) {
+        state = HomeOnlineState()
         try {
-            // DummyData guards against duplicate initialization.
-            DummyData.seedDatabase(database)
+            client.auth.awaitInitialization()
+            val userId = client.auth.currentSessionOrNull()?.user?.id
+                ?: client.auth.currentUserOrNull()?.id
+            if (userId == null) {
+                state = HomeOnlineState(
+                    isLoading = false,
+                    errorMessage = "Sesi Supabase belum tersedia. Silakan login kembali."
+                )
+                return@LaunchedEffect
+            }
 
-            // Room invalidates on writes, not when time passes. Re-evaluate the
-            // pickup deadline at least every minute as well as on DB changes.
-            val clock = flow {
-                while (true) {
-                    emit(System.currentTimeMillis())
-                    delay(60_000L)
-                }
+            val profile = client.from("profiles")
+                .select(columns = Columns.raw("full_name")) {
+                    filter { eq("id", userId) }
+                }.decodeList<HomeRemoteProfile>().firstOrNull()
+
+            val foods = client.from("food_listings")
+                .select(columns = Columns.raw(
+                    "id,user_id,food_name,quantity,total_quantity,image_url,image_url_2,image_url_3," +
+                            "location,expired_at,food_condition,categories(category_name)"
+                )) {
+                    filter {
+                        eq("status", "available")
+                        gt("quantity", 0)
+                    }
+                    order("created_at", order = Order.DESCENDING)
+                }.decodeList<HomeRemoteFood>()
+
+            // Invalid/ownerless, expired and own listings cannot be requested.
+            // No dummy fallback: a real empty response remains an empty list.
+            val now = Instant.now()
+            val available = foods.mapNotNull { food ->
+                val deadline = parseHomeInstant(food.expiredAt) ?: return@mapNotNull null
+                if (food.providerId.isNullOrBlank() || food.providerId == userId ||
+                    !deadline.isAfter(now)) return@mapNotNull null
+                food.toHomeUi(deadline)
             }
-            val available = clock.flatMapLatest { now ->
-                database.foodDao().observeAvailableFoods(now)
-            }
-            val foodsWithProviders = available.flatMapLatest { foods ->
-                val providerIds = foods.map { it.providerId }.distinct()
-                val providers = if (providerIds.isEmpty()) {
-                    flowOf(emptyMap<String, String>())
-                } else {
-                    combine(providerIds.map { id ->
-                        database.userDao().observeUserById(id).map { user ->
-                            id to (user?.name ?: "Pemberi makanan")
-                        }
-                    }) { entries -> entries.toMap() }
-                }
-                providers.map { names ->
-                    foods.map { food -> food.toHomeUi(names[food.providerId] ?: "Pemberi makanan") }
-                }
-            }
-            combine(
-                foodsWithProviders,
-                database.userDao().observeUserById(DummyData.DEMO_USER_ID)
-            ) { foods, user ->
-                HomeRoomState(foods = foods, userName = user?.name ?: "Pengguna", isLoading = false)
-            }.collect { state = it }
+            state = HomeOnlineState(
+                foods = available,
+                userName = profile?.fullName?.takeIf { it.isNotBlank() } ?: "Pengguna",
+                isLoading = false
+            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            android.util.Log.e("ShareBiteHome", "Failed to load Room data", error)
-            state = HomeRoomState(isLoading = false, errorMessage = "Gagal memuat data makanan.")
+            android.util.Log.e("ShareBiteHome", "Failed to load Supabase data", error)
+            state = HomeOnlineState(isLoading = false, errorMessage = "Gagal memuat makanan dari Supabase.")
         }
     }
 
@@ -410,25 +456,38 @@ fun HomeRoute(
     )
 }
 
-private fun FoodEntity.toHomeUi(providerName: String): HomeFoodUi {
-    // The four bundled images and distance values belong only to the known
-    // demo IDs. Other foods must not be assigned unrelated stock photos.
-    val demo = previewFoods.firstOrNull { it.id == id }
+private fun parseHomeInstant(value: String?): Instant? {
+    if (value.isNullOrBlank()) return null
+    return runCatching { Instant.parse(value) }.getOrNull()
+        ?: runCatching { OffsetDateTime.parse(value.replace(' ', 'T')).toInstant() }.getOrNull()
+}
+
+private fun HomeRemoteFood.toHomeUi(deadline: Instant): HomeFoodUi {
+    val categoryName = categories?.name.orEmpty()
+    val mappedCategory = when (categoryName.trim().lowercase(Locale.ROOT)) {
+        "makanan berat" -> "Makanan Berat"
+        "roti dan bakery", "roti & pastry", "roti dan pastry" -> "Roti & Pastry"
+        "buah-buahan", "sayuran", "sayuran & mentah", "buah & sayur" -> "Buah & Sayur"
+        "snack", "minuman", "minuman & camilan" -> "Minuman & Camilan"
+        else -> categoryName.ifBlank { "Lainnya" }
+    }
+    val initialStock = totalQuantity ?: 0
     return HomeFoodUi(
-        id = id,
+        id = id.toString(),
         name = name,
-        provider = providerName,
-        category = category,
-        availablePortions = availablePortions,
-        location = location,
-        deadline = formatHomeDeadline(pickupDeadline),
-        condition = foodCondition.orEmpty(),
-        imageRes = demo?.imageRes ?: 0,
-        photoPath = listOfNotNull(photoUrl1, photoUrl2, photoUrl3)
+        // RLS currently allows users to read only their own profile.
+        provider = "Pemberi makanan",
+        category = mappedCategory,
+        availablePortions = quantity,
+        location = location?.takeIf { it.isNotBlank() } ?: "Lokasi belum tersedia",
+        deadline = formatHomeDeadline(deadline.toEpochMilli()),
+        condition = condition?.takeIf { it.isNotBlank() } ?: "Kondisi belum dicantumkan",
+        imageRes = 0,
+        photoPath = listOfNotNull(imageUrl, imageUrl2, imageUrl3)
             .firstOrNull { it.isNotBlank() },
-        distanceKm = demo?.distanceKm,
-        lowStock = availablePortions in 1..2 ||
-                (totalPortions > 0 && availablePortions.toDouble() / totalPortions <= 0.25)
+        distanceKm = null,
+        lowStock = quantity in 1..2 ||
+                (initialStock > 0 && quantity.toDouble() / initialStock <= 0.25)
     )
 }
 
