@@ -30,6 +30,8 @@ import com.app.sharebite.data.model.PickupStatus
 import com.app.sharebite.data.model.RequestDirection
 import com.app.sharebite.ui.screens.kelola_permintaan.ManageRequestsViewModel
 import com.app.sharebite.ui.theme.*
+import com.app.sharebite.ui.screens.kelola_permintaan.RequestFoodPhoto
+import com.app.sharebite.ui.screens.kelola_permintaan.formatRequestDate
 
 private enum class HistoryCategory {
     GIVEN,   // Makanan Diberikan
@@ -462,21 +464,11 @@ private fun HistoryCardItem(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Thumbnail Box
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(ShareBiteLavender),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = item.foodName.take(2).uppercase(),
-                        fontWeight = FontWeight.Bold,
-                        color = ShareBiteDarkPurple,
-                        fontSize = 16.sp
-                    )
-                }
 
+                RequestFoodPhoto(
+                    item = item,
+                    modifier = Modifier.size(64.dp)
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -488,7 +480,7 @@ private fun HistoryCardItem(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = ShareBiteTextPrimary,
-                            maxLines = 1,
+                            maxLines = 2,
                             modifier = Modifier.weight(1f)
                         )
                         Surface(
@@ -508,7 +500,7 @@ private fun HistoryCardItem(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
-                        text = "Penerima: ${item.requesterName}",
+                        text = if (item.isOwner) "Penerima: ${item.requesterName}" else "Pemberi: ${item.ownerName}",
                         fontSize = 12.5.sp,
                         color = ShareBiteTextSecondary
                     )
@@ -516,7 +508,7 @@ private fun HistoryCardItem(
                     Spacer(modifier = Modifier.height(2.dp))
 
                     Text(
-                        text = item.requestDate,
+                        text = formatRequestDate(item.requestDate),
                         fontSize = 11.5.sp,
                         color = ShareBiteTextMuted
                     )
@@ -562,15 +554,7 @@ private fun HistoryCardItem(
                         )
                     }
 
-                    // Delete icon button
-                    IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            imageVector = Icons.Outlined.Delete,
-                            contentDescription = "Hapus",
-                            tint = ShareBiteTextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+
                 }
             }
         }

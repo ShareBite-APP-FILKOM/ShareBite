@@ -34,6 +34,11 @@ private data class ManageRequestRemoteRow(
     @SerialName("pickup_status") val pickupStatus: String,
     @SerialName("rejection_reason") val rejectionReason: String? = null,
     val note: String? = null,
+    @SerialName("approved_at") val approvedAt: String? = null,
+    @SerialName("completed_at") val completedAt: String? = null,
+    @SerialName("cancelled_at") val cancelledAt: String? = null,
+    @SerialName("status_updated_at") val statusUpdatedAt: String? = null,
+    @SerialName("expired_at") val expiredAt: String? = null,
     val direction: String,
     @SerialName("is_owner") val isOwner: Boolean
 ) {
@@ -61,7 +66,12 @@ private data class ManageRequestRemoteRow(
         },
         isOwner = isOwner,
         rejectionReason = rejectionReason,
-        note = note
+        note = note,
+        approvedAt = approvedAt,
+        completedAt = completedAt,
+        cancelledAt = cancelledAt,
+        statusUpdatedAt = statusUpdatedAt,
+        expiredAt = expiredAt
     )
 }
 
@@ -81,7 +91,7 @@ class ManageRequestsRepository {
 
     private suspend fun readRequests(): List<ManageRequestItem> {
         val userId = requireCurrentUser()
-        val items = client.postgrest.rpc("get_my_manage_requests")
+        val items = client.postgrest.rpc("get_my_manage_requests_v2")
             .decodeList<ManageRequestRemoteRow>()
             .map { it.toItem() }
         check(getCurrentUserIdOrNull() == userId) { "Sesi berubah. Silakan muat ulang." }

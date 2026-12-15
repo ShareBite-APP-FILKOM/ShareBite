@@ -1,6 +1,8 @@
 package com.app.sharebite.ui.screens.kelola_permintaan
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,6 +56,7 @@ private val HistoryCancelledFg = Color(0xFFB42318)
 private enum class HistoryFilter {
     ALL,
     COMPLETED,
+    REJECTED,
     CANCELLED
 }
 
@@ -76,6 +79,9 @@ fun PickupHistoryScreen(
             HistoryFilter.ALL -> finished
             HistoryFilter.COMPLETED -> finished.filter {
                 it.status.equals(PickupStatus.COMPLETED, ignoreCase = true)
+            }
+            HistoryFilter.REJECTED -> finished.filter {
+                it.status.equals(PickupStatus.REJECTED, ignoreCase = true)
             }
             HistoryFilter.CANCELLED -> finished.filter {
                 it.status.equals(PickupStatus.CANCELLED, ignoreCase = true)
@@ -118,7 +124,7 @@ fun PickupHistoryScreen(
                 .padding(horizontal = 16.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterChip(
@@ -140,9 +146,18 @@ fun PickupHistoryScreen(
                     )
                 )
                 FilterChip(
+                    selected = selectedFilter == HistoryFilter.REJECTED,
+                    onClick = { selectedFilter = HistoryFilter.REJECTED },
+                    label = { Text("Ditolak") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = HistoryCancelledBg,
+                        selectedLabelColor = HistoryCancelledFg
+                    )
+                )
+                FilterChip(
                     selected = selectedFilter == HistoryFilter.CANCELLED,
                     onClick = { selectedFilter = HistoryFilter.CANCELLED },
-                    label = { Text("Ditolak") },
+                    label = { Text("Dibatalkan") },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = HistoryCancelledBg,
                         selectedLabelColor = HistoryCancelledFg
@@ -206,6 +221,15 @@ private fun HistoryItemCard(item: ManageRequestItem) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
+            RequestFoodPhoto(
+                item = item,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(120.dp)
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -234,7 +258,7 @@ private fun HistoryItemCard(item: ManageRequestItem) {
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "Penerima: ${item.requesterName} • ${item.requestedQuantity} Porsi",
+                text = if (item.isOwner) "Penerima: ${item.requesterName} • ${item.requestedQuantity} Porsi" else "Pemberi: ${item.ownerName} • ${item.requestedQuantity} Porsi",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -242,7 +266,7 @@ private fun HistoryItemCard(item: ManageRequestItem) {
             Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = "Lokasi: ${item.foodLocation ?: "-"} • ${item.requestDate}",
+                text = "Lokasi: ${item.foodLocation ?: "-"} • ${formatRequestDate(item.requestDate)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

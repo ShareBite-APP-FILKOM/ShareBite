@@ -283,6 +283,9 @@ fun AppNavHost() {
             // 10. INCOMING REQUESTS
             composable(Screen.INCOMING_REQUESTS) {
                 ManageRequestsScreen(
+                    onOutgoingPickupClick = { pickupId ->
+                        go(Screen.pickupStatus(pickupId.toString()))
+                    },
                     onBack = { back() }
                 )
             }

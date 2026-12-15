@@ -132,6 +132,15 @@ fun CompletePickupScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
+                            RequestFoodPhoto(
+                                item = item,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(140.dp)
+                            )
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
                             Text(
                                 text = item.foodName,
                                 style = MaterialTheme.typography.titleMedium,

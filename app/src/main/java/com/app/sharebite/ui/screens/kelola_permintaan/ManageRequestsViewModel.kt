@@ -33,7 +33,13 @@ data class ManageRequestsUiState(
     val errorMessage: String? = null
 ) {
     val directionItems: List<ManageRequestItem>
-        get() = items.filter { it.direction == selectedDirection }
+        get() = items.filter { item ->
+            item.direction == selectedDirection &&
+                    (
+                            item.status.equals(PickupStatus.PENDING, ignoreCase = true) ||
+                                    item.status.equals(PickupStatus.CONFIRMED, ignoreCase = true)
+                            )
+        }
 
     val filteredItems: List<ManageRequestItem>
         get() = when (selectedFilter) {

@@ -174,8 +174,8 @@ fun PickupConfirmationScreen(
             IconButton(onClick = { back?.invoke() }, enabled = back != null && !submitting) {
                 Image(painterResource(R.drawable.sb_detail_back), "Kembali", Modifier.size(24.dp))
             }
-            Text("Detail Makanan", fontFamily = Epilogue, fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold, color = PickupInk)
+            Text("Konfirmasi Pengambilan", fontFamily = Epilogue,
+                fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = PickupInk)
         }
         when (val current = state) {
             PickupState.Loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

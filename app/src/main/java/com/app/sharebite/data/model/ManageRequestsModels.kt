@@ -90,7 +90,12 @@ data class ManageRequestItem(
     val direction: RequestDirection,
     val isOwner: Boolean,
     val rejectionReason: String? = null,
-    val note: String? = null
+    val note: String? = null,
+    val approvedAt: String? = null,
+    val completedAt: String? = null,
+    val cancelledAt: String? = null,
+    val statusUpdatedAt: String? = null,
+    val expiredAt: String? = null
 ) {
     val canManageStatus: Boolean
         get() = isOwner && PickupStatus.isPending(status)

@@ -82,6 +82,7 @@ private val StatusCancelledFg = Color(0xFFB42318)
 @Composable
 fun ManageRequestsScreen(
     viewModel: ManageRequestsViewModel = viewModel(),
+    onOutgoingPickupClick: ((Long) -> Unit)? = null,
     onBack: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -335,7 +336,13 @@ fun ManageRequestsScreen(
         onSelectDirection = viewModel::selectDirection,
         onSelectFilter = viewModel::selectFilter,
         onRefresh = viewModel::loadRequests,
-        onOpenDetail = viewModel::openDetail,
+        onOpenDetail = { item ->
+            if (!item.isOwner && onOutgoingPickupClick != null) {
+                onOutgoingPickupClick(item.pickupId)
+            } else {
+                viewModel.openDetail(item)
+            }
+        },
         onOpenCompletePickup = openCompleteFor,
         onBack = onBack
     )
@@ -421,7 +428,13 @@ private fun RequestListScreen(
                 )
                 DirectionToggleButton(
                     label = "Permintaan Masuk",
-                    badgeText = if (uiState.pendingCount > 0) "${uiState.pendingCount} baru" else null,
+                    badgeText = uiState.items.count {
+                        it.direction == RequestDirection.INCOMING &&
+                                it.status.equals(
+                                    PickupStatus.PENDING,
+                                    ignoreCase = true
+                                )
+                    }.takeIf { it > 0 }?.toString(),
                     selected = uiState.selectedDirection == RequestDirection.INCOMING,
                     onClick = { onSelectDirection(RequestDirection.INCOMING) },
                     modifier = Modifier.weight(1f)
@@ -573,6 +586,8 @@ private fun DirectionToggleButton(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = if (selected) BrandPurple else Color.White,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
@@ -605,6 +620,11 @@ private fun RequestFoodCard(
                     .clip(RoundedCornerShape(12.dp))
                     .background(BrandPurpleSoft)
             ) {
+                RequestFoodPhoto(
+                    item = item,
+                    modifier = Modifier.fillMaxSize()
+                )
+
                 if (!item.foodLocation.isNullOrBlank()) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
@@ -672,7 +692,7 @@ private fun RequestFoodCard(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "${item.requesterName} • Penerima",
+                    text = if (item.isOwner) "${item.requesterName} • Penerima" else "${item.ownerName} • Pemberi",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -691,7 +711,7 @@ private fun RequestFoodCard(
             ) {
                 Text(
                     text = when {
-                        isPending -> "Menunggu persetujuan darimu sebelum porsi disiapkan untuk penerima."
+                        isPending -> (if (item.isOwner) "Menunggu persetujuan darimu sebelum porsi disiapkan untuk penerima." else "Menunggu persetujuan dari pemberi makanan.")
                         isConfirmed -> "Permintaan telah kamu setujui. Menunggu penerima tiba di lokasi pengambilan."
                         else -> "Status permintaan: ${PickupStatus.label(item.status)}"
                     },
@@ -708,7 +728,7 @@ private fun RequestFoodCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "Diminta: ${item.requestDate}",
+                text = "Diminta: ${formatRequestDate(item.requestDate)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -816,6 +836,14 @@ private fun PickupStatusDetailScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
+                        RequestFoodPhoto(
+                            item = item,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(140.dp)
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -829,7 +857,7 @@ private fun PickupStatusDetailScreen(
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Penerima: ${item.requesterName} • ${item.requestedQuantity} Porsi",
+                                    text = if (item.isOwner) "Penerima: ${item.requesterName} • ${item.requestedQuantity} Porsi" else "Pemberi: ${item.ownerName} • ${item.requestedQuantity} Porsi",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -883,7 +911,7 @@ private fun PickupStatusDetailScreen(
                         TimelineStepRow(
                             title = "Permintaan Dikirim",
                             subtitle = "Permintaan ${item.requestedQuantity} porsi telah diterima sistem ShareBite.",
-                            timeText = item.requestDate,
+                            timeText = formatRequestDate(item.requestDate),
                             completed = true,
                             active = false
                         )
@@ -898,7 +926,7 @@ private fun PickupStatusDetailScreen(
                                 } else {
                                     "Permintaan dibatalkan oleh penerima makanan."
                                 },
-                                timeText = "Terbaru",
+                                timeText = formatRequestDate(if (isCancelled) item.cancelledAt else item.statusUpdatedAt),
                                 completed = false,
                                 active = true,
                                 isError = true
@@ -911,7 +939,7 @@ private fun PickupStatusDetailScreen(
                                 } else {
                                     "Permintaan telah ditinjau oleh pemberi makanan."
                                 },
-                                timeText = item.requestDate,
+                                timeText = formatRequestDate(item.requestDate),
                                 completed = !isPending,
                                 active = isPending
                             )
@@ -922,7 +950,7 @@ private fun PickupStatusDetailScreen(
                                 } else {
                                     "Pemberi akan mengonfirmasi ketersediaan porsi dan lokasi."
                                 },
-                                timeText = item.pickupDate ?: "-",
+                                timeText = formatRequestDate(item.approvedAt),
                                 completed = isCompleted,
                                 active = isConfirmed
                             )
@@ -933,7 +961,7 @@ private fun PickupStatusDetailScreen(
                                 } else {
                                     "Konfirmasi serah terima saat makanan diserahkan kepada penerima."
                                 },
-                                timeText = if (isCompleted) "Selesai" else "-",
+                                timeText = formatRequestDate(item.completedAt),
                                 completed = isCompleted,
                                 active = false,
                                 isLast = true
@@ -979,7 +1007,7 @@ private fun PickupStatusDetailScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Jadwal Ambil: ${item.pickupDate ?: "Sesuai kesepakatan"}",
+                                text = "Batas Waktu Ambil: ${formatRequestDate(item.expiredAt)}",
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
