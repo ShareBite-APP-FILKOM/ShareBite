@@ -64,14 +64,15 @@ class ProfileViewModel(
         runCatching { UUID.fromString(value) }.isSuccess
 
     /**
-     * Mengambil profil + statistik dari Supabase.
-     * Dipanggil setiap layar Profil aktif (ON_RESUME), sehingga setelah Edit Profil
-     * tampilan otomatis terbarui.
+     * Mengambil profil + statistik dari Supabase atau sesi lokal.
      */
     fun loadProfile() {
         if (loadJob?.isActive == true) return
 
         val userId = sessionManager.getActiveUserId()
+        val localName = sessionManager.getActiveUserName()
+        val localEmail = sessionManager.getActiveUserEmail()
+
         if (userId == null) {
             _uiState.update {
                 it.copy(
@@ -86,10 +87,8 @@ class ProfileViewModel(
             return
         }
 
-        val localName = sessionManager.getActiveUserName()
-        val localEmail = sessionManager.getActiveUserEmail()
-
-        if (!isValidUuid(userId)) {
+        // Jika ada localName (seperti "Meong"), utamakan tampilkan nama tersebut
+        if (!isValidUuid(userId) || !localName.isNullOrBlank()) {
             val name = localName ?: "Pengguna ShareBite"
             val email = localEmail ?: "user@sharebite.id"
             _uiState.update {
@@ -119,7 +118,6 @@ class ProfileViewModel(
                 )
             }
 
-            // Profil dan statistik diambil bersamaan agar lebih cepat.
             val (profileResult, statsResult) = coroutineScope {
                 val profileDeferred = async { repository.getProfile(userId) }
                 val statsDeferred = async { repository.getStats(userId) }
@@ -129,16 +127,8 @@ class ProfileViewModel(
             when (profileResult) {
                 is ApiResult.Success -> {
                     val rawProfile = profileResult.data
-                    val effectiveName = if ((rawProfile.name.isBlank() || rawProfile.name == "Pengguna ShareBite") && !localName.isNullOrBlank()) {
-                        localName
-                    } else {
-                        rawProfile.name
-                    }
-                    val effectiveEmail = if ((rawProfile.email.isBlank() || rawProfile.email == "user@sharebite.id") && !localEmail.isNullOrBlank()) {
-                        localEmail
-                    } else {
-                        rawProfile.email
-                    }
+                    val effectiveName = if (!localName.isNullOrBlank()) localName else rawProfile.name
+                    val effectiveEmail = if (!localEmail.isNullOrBlank()) localEmail else rawProfile.email
                     val finalProfile = rawProfile.copy(name = effectiveName, email = effectiveEmail)
 
                     _uiState.update { state ->
