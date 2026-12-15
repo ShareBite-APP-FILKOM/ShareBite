@@ -9,24 +9,23 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+
 import com.app.sharebite.ui.screens.welcome.*
 import com.app.sharebite.ui.screens.auth.*
 import com.app.sharebite.ui.screens.home.*
 import com.app.sharebite.ui.screens.pickup.*
 import com.app.sharebite.ui.screens.upload.*
+import com.app.sharebite.ui.screens.activity.*
 import com.app.sharebite.ui.screens.requests.*
 import com.app.sharebite.ui.screens.history.*
 import com.app.sharebite.ui.screens.notification.*
 import com.app.sharebite.ui.screens.profile.*
-import com.app.sharebite.ui.screens.kelola_permintaan.ManageRequestsScreen
-import com.app.sharebite.ui.screens.kelola_permintaan.ManageRequestsViewModel
 
 @Composable
 fun AppNavHost() {
@@ -74,14 +73,10 @@ fun AppNavHost() {
 
     fun navigateMain(route: String) {
         navController.navigate(route) {
-            popUpTo(Screen.HOME) {
-                inclusive = false
-            }
+            popUpTo(Screen.HOME)
             launchSingleTop = true
         }
     }
-
-    val manageRequestsViewModel: ManageRequestsViewModel = viewModel()
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -133,7 +128,6 @@ fun AppNavHost() {
 // 2. LOGIN
             composable(Screen.LOGIN) {
                 LoginScreen(
-                    onLoginSuccess = { openHome() },
                     actions = listOf(
                         "Masuk (Demo)" to { openHome() },
                         "Daftar Akun" to {
@@ -143,6 +137,7 @@ fun AppNavHost() {
                     )
                 )
             }
+
             // 3. REGISTER
             composable(Screen.REGISTER) {
                 RegisterScreen(
@@ -219,14 +214,18 @@ fun AppNavHost() {
 
             // 7. ACTIVITY
             composable(Screen.ACTIVITY) {
-                ManageRequestsScreen(
-                    viewModel = manageRequestsViewModel,
-                    onBack = {
-                        navController.navigate(Screen.HOME) {
-                            popUpTo(Screen.HOME) { inclusive = true }
-                            launchSingleTop = true
+                ActivityScreen(
+                    actions = listOf(
+                        "Status Pengambilan" to {
+                            go(Screen.pickupStatus("demo-request-001"))
+                        },
+                        "Permintaan Masuk" to {
+                            go(Screen.INCOMING_REQUESTS)
+                        },
+                        "Notifikasi" to {
+                            go(Screen.NOTIFICATION)
                         }
-                    }
+                    )
                 )
             }
 
@@ -263,7 +262,19 @@ fun AppNavHost() {
 
             // 10. INCOMING REQUESTS
             composable(Screen.INCOMING_REQUESTS) {
-                ManageRequestsScreen(viewModel = manageRequestsViewModel)
+                IncomingRequestsScreen(
+                    actions = listOf(
+                        "Tinjau Permintaan" to {
+                            go(Screen.requestDetail("demo-request-001"))
+                        },
+                        "Selesaikan Pengambilan" to {
+                            go(Screen.handover("demo-request-002"))
+                        },
+                        "Pengambilan Saya" to {
+                            navigateMain(Screen.ACTIVITY)
+                        }
+                    )
+                )
             }
 
             // 11. REQUEST DETAIL
@@ -315,9 +326,7 @@ fun AppNavHost() {
 
             // 13. HISTORY
             composable(Screen.HISTORY) {
-                HistoryScreen(
-                    viewModel = manageRequestsViewModel
-                )
+                HistoryScreen()
             }
 
             // 14. NOTIFICATION
