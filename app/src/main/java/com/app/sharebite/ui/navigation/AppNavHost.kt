@@ -156,15 +156,9 @@ fun AppNavHost() {
 
             // 4. HOME
             composable(Screen.HOME) {
-                HomeScreen(
-                    actions = listOf(
-                        "Lihat Detail Makanan" to {
-                            go(Screen.foodDetail("demo-food-001"))
-                        },
-                        "Notifikasi" to {
-                            go(Screen.NOTIFICATION)
-                        }
-                    )
+                HomeRoute(
+                    onFoodClick = { foodId -> go(Screen.foodDetail(foodId)) },
+                    onNotificationClick = { go(Screen.NOTIFICATION) }
                 )
             }
 
