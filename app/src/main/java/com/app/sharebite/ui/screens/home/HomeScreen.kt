@@ -275,16 +275,21 @@ private fun FoodCard(food: HomeFoodUi, onClick: () -> Unit) {
                 Image(uploadedPhoto, contentDescription = food.name,
                     modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             } else {
-                val foodNameLower = food.name.lowercase()
-                val foodCatLower = food.category.lowercase()
-                val fallbackRes = when {
-                    foodNameLower.contains("roti") || foodCatLower.contains("roti") -> R.drawable.sb_food_pastry
-                    foodNameLower.contains("pisang") || foodNameLower.contains("buah") || foodNameLower.contains("cavendish") -> R.drawable.sb_food_pisang
-                    foodNameLower.contains("nasi") || foodNameLower.contains("ayam") -> R.drawable.sb_food_nasi_ayam
-                    else -> R.drawable.sb_food_snack_box
+                if (food.id.startsWith("demo-food-") && food.imageRes != 0) {
+                    Image(
+                        painterResource(food.imageRes),
+                        contentDescription = food.name,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    Box(
+                        Modifier.fillMaxSize().background(Pale),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        HomeLabel("Foto belum tersedia", 14, Muted)
+                    }
                 }
-                Image(painterResource(fallbackRes), contentDescription = food.name,
-                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
             if (food.distanceKm != null) {
                 Row(Modifier.align(Alignment.TopStart).padding(12.dp).clip(CircleShape).background(Color(0xAA1E1A23))
