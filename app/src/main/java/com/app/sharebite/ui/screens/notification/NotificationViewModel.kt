@@ -9,7 +9,6 @@ import com.app.sharebite.data.common.ApiErrorType
 import com.app.sharebite.data.common.ApiResult
 import com.app.sharebite.data.model.NotificationItem
 import com.app.sharebite.data.model.NotificationType
-import com.app.sharebite.data.remote.ApiProvider
 import com.app.sharebite.data.repository.NotificationRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -229,7 +228,7 @@ class NotificationViewModel(
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
-                NotificationViewModel(NotificationRepository(ApiProvider.api))
+                NotificationViewModel(NotificationRepository())
             }
         }
     }

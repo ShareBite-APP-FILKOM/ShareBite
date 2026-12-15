@@ -1,7 +1,5 @@
 package com.app.sharebite.data.model
 
-import com.app.sharebite.data.remote.dto.NotificationDto
-
 /** 5 jenis notifikasi dari soal + OTHER untuk tipe yang tidak dikenal. */
 enum class NotificationType {
     NEW_REQUEST,        // Permintaan makanan baru (untuk pemberi)
@@ -12,7 +10,7 @@ enum class NotificationType {
     OTHER;
 
     companion object {
-        /** Nilai string dari backend -> enum. Lihat docs/NOTIFICATION_API_CONTRACT.md */
+        /** Nilai string dari backend -> enum. */
         fun fromApi(value: String?): NotificationType {
             return when (value?.trim()?.uppercase().orEmpty()) {
                 "REQUEST_NEW", "NEW_REQUEST" -> NEW_REQUEST
@@ -26,12 +24,23 @@ enum class NotificationType {
     }
 }
 
-/** Model yang dipakai oleh UI (hasil konversi dari NotificationDto). */
+/** Model yang dipakai oleh UI. */
 data class NotificationItem(
     val id: String,
     val title: String,
     val message: String,
     val type: NotificationType,
+    val isRead: Boolean,
+    val createdAt: Long,
+    val requestId: String? = null,
+    val foodId: String? = null
+)
+
+data class NotificationDto(
+    val id: String,
+    val title: String,
+    val message: String,
+    val type: String?,
     val isRead: Boolean,
     val createdAt: Long,
     val requestId: String? = null,
