@@ -477,4 +477,3 @@ private fun PickupText(text: String, size: Int, color: Color, weight: FontWeight
 private fun pickupDeadlineText(epoch: Long): String = Instant.ofEpochMilli(epoch)
     .atZone(ZoneId.of("Asia/Jakarta"))
     .format(DateTimeFormatter.ofPattern("dd MMM yyyy, HH.mm 'WIB'", Locale.forLanguageTag("id-ID")))
-\]]
