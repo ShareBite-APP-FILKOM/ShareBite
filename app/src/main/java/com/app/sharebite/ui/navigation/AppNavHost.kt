@@ -345,62 +345,53 @@ fun AppNavHost() {
             // 14. NOTIFICATION
             composable(Screen.NOTIFICATION) {
                 NotificationScreen(
-                    actions = listOf(
-                        "Kembali" to { back() }
-                    )
+                    onBack = { back() },
+                    onOpenRequestDetail = { requestId -> go(Screen.requestDetail(requestId)) },
+                    onOpenPickupStatus = { requestId -> go(Screen.pickupStatus(requestId)) },
+                    onSessionExpired = { backToWelcome() }
                 )
             }
 
             // 15. PROFILE
             composable(Screen.PROFILE) {
                 ProfileScreen(
-                    actions = listOf(
-                        "Edit Profil" to {
-                            go(Screen.EDIT_PROFILE)
-                        },
-                        "Riwayat" to {
-                            navigateMain(Screen.HISTORY)
-                        },
-                        "Notifikasi" to {
-                            go(Screen.NOTIFICATION)
-                        },
-                        "Keluar Akun (Demo)" to {
-                            scope.launch {
-                                try {
-                                    val auth = SupabaseProvider.client.auth
-                                    auth.awaitInitialization()
-                                    if (auth.currentSessionOrNull() != null) {
-                                        auth.signOut()
-                                    }
-                                    context.getSharedPreferences("sharebite_auth", Context.MODE_PRIVATE)
-                                        .edit()
-                                        .remove("active_user_id")
-                                        .remove("access_token")
-                                        .apply()
-                                    navController.navigate(Screen.WELCOME) {
-                                        popUpTo(navController.graph.id) {
-                                            inclusive = true
-                                        }
-                                        launchSingleTop = true
-                                    }
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, "Gagal keluar. Coba lagi.", Toast.LENGTH_SHORT).show()
+                    onEditProfile = { go(Screen.EDIT_PROFILE) },
+                    onOpenHistory = { navigateMain(Screen.HISTORY) },
+                    onOpenNotifications = { go(Screen.NOTIFICATION) },
+                    onLoggedOut = {
+                        scope.launch {
+                            try {
+                                val auth = SupabaseProvider.client.auth
+                                auth.awaitInitialization()
+                                if (auth.currentSessionOrNull() != null) {
+                                    auth.signOut()
                                 }
+                                context.getSharedPreferences("sharebite_auth", Context.MODE_PRIVATE)
+                                    .edit()
+                                    .remove("active_user_id")
+                                    .remove("access_token")
+                                    .apply()
+                                navController.navigate(Screen.WELCOME) {
+                                    popUpTo(navController.graph.id) {
+                                        inclusive = true
+                                    }
+                                    launchSingleTop = true
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Gagal keluar. Coba lagi.", Toast.LENGTH_SHORT).show()
                             }
                         }
-                    )
+                    }
                 )
             }
 
             // 16. EDIT PROFILE
             composable(Screen.EDIT_PROFILE) {
                 EditProfileScreen(
-                    actions = listOf(
-                        "Simpan (Demo)" to { back() },
-                        "Batal" to { back() }
-                    )
+                    onBack = { back() },
+                    onSessionInvalid = { backToWelcome() }
                 )
             }
         }
