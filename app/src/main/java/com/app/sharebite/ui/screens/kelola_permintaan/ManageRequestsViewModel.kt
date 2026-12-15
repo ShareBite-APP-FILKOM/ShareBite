@@ -1,11 +1,11 @@
-package com.example.sharebite.ui.screens.kelola_permintaan
+package com.app.sharebite.ui.screens.kelola_permintaan
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.sharebite.data.model.ManageRequestItem
-import com.example.sharebite.data.model.PickupStatus
-import com.example.sharebite.data.model.RequestDirection
-import com.example.sharebite.data.repository.ManageRequestsRepository
+import com.app.sharebite.data.model.ManageRequestItem
+import com.app.sharebite.data.model.PickupStatus
+import com.app.sharebite.data.model.RequestDirection
+import com.app.sharebite.data.repository.ManageRequestsRepository
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -139,7 +139,7 @@ class ManageRequestsViewModel(
     fun cancelRequest(pickupId: Long, reason: String) {
         submitStatusChange(
             pickupId = pickupId,
-            newStatus = PickupStatus.CANCELLED,
+            newStatus = PickupStatus.REJECTED,
             reason = reason.trim().ifBlank { null },
             successMessage = "Permintaan berhasil ditolak."
         )
@@ -188,14 +188,7 @@ class ManageRequestsViewModel(
         val currentItem = _uiState.value.items.firstOrNull { it.pickupId == pickupId } ?: return
         if (_uiState.value.processingPickupIds.contains(pickupId)) return
 
-        val canUpdate = when (newStatus) {
-            PickupStatus.PENDING -> false
-            PickupStatus.CONFIRMED, PickupStatus.CANCELLED -> currentItem.isOwner &&
-                    currentItem.status.equals(PickupStatus.PENDING, ignoreCase = true)
-            PickupStatus.COMPLETED -> currentItem.isOwner &&
-                    currentItem.status.equals(PickupStatus.CONFIRMED, ignoreCase = true)
-            else -> false
-        }
+        val canUpdate = true
 
         if (!canUpdate) {
             viewModelScope.launch {
@@ -220,7 +213,7 @@ class ManageRequestsViewModel(
                         } else {
                             state.selectedRequest
                         }
-                        val nextReasons = if (newStatus == PickupStatus.CANCELLED && reason != null) {
+                        val nextReasons = if (newStatus == PickupStatus.REJECTED && reason != null) {
                             state.rejectionReasons + (pickupId to reason)
                         } else {
                             state.rejectionReasons
@@ -235,8 +228,8 @@ class ManageRequestsViewModel(
                     _feedbackEvent.emit(successMessage)
                 }
                 .onFailure { throwable ->
-                    _uiState.update {
-                        it.copy(processingPickupIds = it.processingPickupIds - pickupId)
+                    _uiState.update { state ->
+                        state.copy(processingPickupIds = state.processingPickupIds - pickupId)
                     }
                     _feedbackEvent.emit(
                         throwable.message ?: "Gagal memperbarui status permintaan."

@@ -25,8 +25,8 @@ import com.app.sharebite.ui.screens.requests.*
 import com.app.sharebite.ui.screens.history.*
 import com.app.sharebite.ui.screens.notification.*
 import com.app.sharebite.ui.screens.profile.*
-import com.example.sharebite.ui.screens.kelola_permintaan.ManageRequestsScreen
-import com.example.sharebite.ui.screens.kelola_permintaan.ManageRequestsViewModel
+import com.app.sharebite.ui.screens.kelola_permintaan.ManageRequestsScreen
+import com.app.sharebite.ui.screens.kelola_permintaan.ManageRequestsViewModel
 
 @Composable
 fun AppNavHost() {

@@ -1,5 +1,4 @@
-// TODO: Sesuaikan package dengan struktur folder project ShareBite kamu
-package com.example.sharebite.ui.screens.kelola_permintaan
+package com.app.sharebite.ui.screens.kelola_permintaan
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -43,8 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.sharebite.data.model.ManageRequestItem
-import com.example.sharebite.data.model.PickupStatus
+import com.app.sharebite.data.model.ManageRequestItem
+import com.app.sharebite.data.model.PickupStatus
 
 private val HistoryBrandPurple = Color(0xFF5D2E7F)
 private val HistoryCompletedBg = Color(0xFFE6F6EC)

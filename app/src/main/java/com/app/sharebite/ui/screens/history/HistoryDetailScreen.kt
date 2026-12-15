@@ -27,9 +27,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.sharebite.data.model.ManageRequestItem
-import com.example.sharebite.data.model.PickupStatus
-import com.example.sharebite.ui.screens.kelola_permintaan.ManageRequestsViewModel
+import com.app.sharebite.data.model.ManageRequestItem
+import com.app.sharebite.data.model.PickupStatus
+import com.app.sharebite.ui.screens.kelola_permintaan.ManageRequestsViewModel
 import com.app.sharebite.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -62,7 +62,7 @@ fun HistoryDetailScreen(
             requestDate = "14 Nov 2024 - 13:45 WIB",
             pickupDate = "14 Nov 2024 - 16:20 WIB",
             status = PickupStatus.COMPLETED,
-            direction = com.example.sharebite.data.model.RequestDirection.INCOMING,
+            direction = com.app.sharebite.data.model.RequestDirection.INCOMING,
             isOwner = true
         )
 

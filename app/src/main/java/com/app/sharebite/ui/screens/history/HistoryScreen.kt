@@ -25,10 +25,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.sharebite.data.model.ManageRequestItem
-import com.example.sharebite.data.model.PickupStatus
-import com.example.sharebite.data.model.RequestDirection
-import com.example.sharebite.ui.screens.kelola_permintaan.ManageRequestsViewModel
+import com.app.sharebite.data.model.ManageRequestItem
+import com.app.sharebite.data.model.PickupStatus
+import com.app.sharebite.data.model.RequestDirection
+import com.app.sharebite.ui.screens.kelola_permintaan.ManageRequestsViewModel
 import com.app.sharebite.ui.theme.*
 
 private enum class HistoryCategory {
@@ -65,7 +65,10 @@ fun HistoryScreen(
     val filteredItems = remember(localItems, selectedCategory, selectedFilter, favoriteIds) {
         val categoryFiltered = localItems.filter { item ->
             val isFinished = item.status.equals(PickupStatus.COMPLETED, ignoreCase = true) ||
+                    item.status.equals(PickupStatus.REJECTED, ignoreCase = true) ||
                     item.status.equals(PickupStatus.CANCELLED, ignoreCase = true) ||
+                    item.status.equals("completed", ignoreCase = true) ||
+                    item.status.equals("rejected", ignoreCase = true) ||
                     item.status.equals("cancelled", ignoreCase = true) ||
                     item.status.equals("dibatalkan", ignoreCase = true)
 

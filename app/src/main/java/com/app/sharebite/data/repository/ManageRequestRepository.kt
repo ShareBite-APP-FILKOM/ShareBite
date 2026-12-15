@@ -1,19 +1,21 @@
-package com.example.sharebite.data.repository
+package com.app.sharebite.data.repository
 
 import android.util.Log
-import com.example.sharebite.data.model.ManageRequestItem
-import com.example.sharebite.data.model.PickupRequestDto
-import com.example.sharebite.data.model.PickupStatus
-import com.example.sharebite.data.model.PickupStatusUpdateDto
-import com.example.sharebite.data.model.RequestDirection
-import com.example.sharebite.data.model.RequestFoodListingDto
-import com.example.sharebite.data.model.RequestProfileDto
+import com.app.sharebite.data.model.ManageRequestItem
+import com.app.sharebite.data.model.PickupRequestDto
+import com.app.sharebite.data.model.PickupStatus
+import com.app.sharebite.data.model.RequestDirection
+import com.app.sharebite.data.model.RequestFoodListingDto
+import com.app.sharebite.data.model.RequestProfileDto
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import com.app.sharebite.data.remote.SupabaseProvider
 
 class ManageRequestsRepository {
@@ -29,8 +31,8 @@ class ManageRequestsRepository {
         }
     }
 
+    // Dummy data only for offline / guest mode when no Supabase session exists
     private val mockRequests = mutableListOf(
-        // Active / Pending (Aktivitas - Permintaan Masuk)
         ManageRequestItem(
             pickupId = 1L,
             foodId = 101L,
@@ -48,109 +50,6 @@ class ManageRequestsRepository {
             requestDate = "14 Des 2026 - 10:00",
             pickupDate = "14 Des 2026 - 14:00",
             status = PickupStatus.PENDING,
-            direction = RequestDirection.INCOMING,
-            isOwner = true
-        ),
-        // Active / Confirmed (Aktivitas - Permintaan Masuk / Pengambilan)
-        ManageRequestItem(
-            pickupId = 2L,
-            foodId = 102L,
-            foodName = "Aneka Roti Manis & Pastry",
-            foodDescription = "Aneka roti yang masih layak dikonsumsi.",
-            foodImageUrl = null,
-            foodLocation = "Soekarno Hatta, Malang",
-            ownerId = "demo-user-001",
-            ownerName = "Dimas Anggara",
-            requesterId = "demo-user-003",
-            requesterName = "Siti Rahma",
-            requesterPhone = "081987654321",
-            requestedQuantity = 1,
-            availableQuantity = 6,
-            requestDate = "14 Des 2026 - 09:30",
-            pickupDate = "14 Des 2026 - 12:00",
-            status = PickupStatus.CONFIRMED,
-            direction = RequestDirection.INCOMING,
-            isOwner = true
-        ),
-        // Active / Outgoing Pending (Aktivitas - Pengambilan Saya)
-        ManageRequestItem(
-            pickupId = 3L,
-            foodId = 103L,
-            foodName = "Bubur Ayam Spesial",
-            foodDescription = "Bubur hangat dengan suwiran ayam.",
-            foodImageUrl = null,
-            foodLocation = "Lowokwaru, Malang",
-            ownerId = "demo-user-002",
-            ownerName = "Resto Sambal Hijau",
-            requesterId = "demo-user-001",
-            requesterName = "Dimas Anggara",
-            requesterPhone = "081234567890",
-            requestedQuantity = 1,
-            availableQuantity = 4,
-            requestDate = "14 Des 2026 - 11:00",
-            pickupDate = "14 Des 2026 - 13:00",
-            status = PickupStatus.PENDING,
-            direction = RequestDirection.OUTGOING,
-            isOwner = false
-        ),
-        // Finished / History (Riwayat)
-        ManageRequestItem(
-            pickupId = 4L,
-            foodId = 104L,
-            foodName = "Kue Basah Tradisional",
-            foodDescription = "Kue tradisional aneka rasa.",
-            foodImageUrl = null,
-            foodLocation = "Lowokwaru, Malang",
-            ownerId = "demo-user-001",
-            ownerName = "Dimas Anggara",
-            requesterId = "demo-user-004",
-            requesterName = "Budi Santoso",
-            requesterPhone = "081122334455",
-            requestedQuantity = 4,
-            availableQuantity = 4,
-            requestDate = "10 Nov 2024 - 11:00 WIB",
-            pickupDate = null,
-            status = PickupStatus.CANCELLED,
-            direction = RequestDirection.INCOMING,
-            isOwner = true
-        ),
-        ManageRequestItem(
-            pickupId = 5L,
-            foodId = 105L,
-            foodName = "Paket Buah Segar",
-            foodDescription = "Apel, jeruk, dan pisang pilihan.",
-            foodImageUrl = null,
-            foodLocation = "Blimbing, Malang",
-            ownerId = "demo-user-005",
-            ownerName = "Rian Hidayat",
-            requesterId = "demo-user-001",
-            requesterName = "Dimas Anggara",
-            requesterPhone = "081234567890",
-            requestedQuantity = 2,
-            availableQuantity = 5,
-            requestDate = "06 Nov 2024 - 09:30 WIB",
-            pickupDate = "06 Nov 2024 - 10:00 WIB",
-            status = PickupStatus.COMPLETED,
-            direction = RequestDirection.OUTGOING,
-            isOwner = false
-        ),
-        ManageRequestItem(
-            pickupId = 6L,
-            foodId = 106L,
-            foodName = "Soto Ayam Lamongan",
-            foodDescription = "Soto ayam hangat dengan kuah segar.",
-            foodImageUrl = null,
-            foodLocation = "Dinoyo, Malang",
-            ownerId = "demo-user-001",
-            ownerName = "Dimas Anggara",
-            requesterId = "demo-user-006",
-            requesterName = "Warung Soto Cak Amir",
-            requesterPhone = "081234567890",
-            requestedQuantity = 1,
-            availableQuantity = 3,
-            requestDate = "04 Nov 2024 - 12:00 WIB",
-            pickupDate = "04 Nov 2024 - 13:00 WIB",
-            status = PickupStatus.COMPLETED,
             direction = RequestDirection.INCOMING,
             isOwner = true
         )
@@ -195,6 +94,7 @@ class ManageRequestsRepository {
         withContext(Dispatchers.IO) {
             runCatching {
                 val currentUserId = getCurrentUserIdOrNull()
+                // If not logged in via Supabase, return mock data
                 if (currentUserId == null) {
                     return@runCatching mockRequests.toList()
                 }
@@ -249,10 +149,6 @@ class ManageRequestsRepository {
                     .associateBy { it.id }
                     .values
 
-                if (mergedPickups.isEmpty() && mockRequests.isNotEmpty()) {
-                    return@runCatching mockRequests.toList()
-                }
-
                 val profileIds = buildSet {
                     mergedPickups.forEach { pickup ->
                         pickup.requesterId?.let { add(it) }
@@ -263,6 +159,7 @@ class ManageRequestsRepository {
                 }
                 val profilesMap = fetchProfilesByIds(profileIds)
 
+                // Return real Supabase data without falling back to dummy data when connected to Supabase
                 mergedPickups.map { pickup ->
                     val foodInfo = pickup.food ?: ownedFoodMap[pickup.foodId]
                     val ownerId = foodInfo?.ownerId
@@ -293,8 +190,6 @@ class ManageRequestsRepository {
                         isOwner = isOwner
                     )
                 }.sortedByDescending { it.requestDate }
-            }.recover {
-                mockRequests.toList()
             }
         }
 
@@ -303,14 +198,22 @@ class ManageRequestsRepository {
         newStatus: String
     ): Result<ManageRequestItem> = withContext(Dispatchers.IO) {
         runCatching {
-            val currentUserId = getCurrentUserIdOrNull()
+            val currentUserId = getCurrentUserIdOrNull() ?: "demo-user-001"
             val normalizedStatus = newStatus.lowercase()
             
+            // Map status without forcing rejected to cancelled (using "rejected" as requested)
             val mappedStatus = when (normalizedStatus) {
-                PickupStatus.ACCEPTED, PickupStatus.CONFIRMED -> PickupStatus.CONFIRMED
-                PickupStatus.REJECTED, PickupStatus.CANCELLED -> PickupStatus.CANCELLED
-                PickupStatus.COMPLETED -> PickupStatus.COMPLETED
+                "accepted", "confirmed" -> "confirmed"
+                "rejected", "cancelled" -> "rejected"
+                "completed" -> "completed"
                 else -> throw IllegalArgumentException("Status tindakan tidak valid: $newStatus")
+            }
+
+            val reasonParam = when (mappedStatus) {
+                "rejected" -> "Ditolak oleh pemberi makanan"
+                "confirmed" -> "Permintaan disetujui"
+                "completed" -> "Pengambilan selesai"
+                else -> "Pembaruan status"
             }
 
             // Update in mockRequests immediately for responsiveness
@@ -324,47 +227,33 @@ class ManageRequestsRepository {
                 null
             }
 
-            if (currentUserId != null) {
-                try {
-                    Log.d("SupabaseRepo", "Attempting to update request status for pickup $pickupId to $mappedStatus in Supabase")
-                    val existingList = client.from("pickups")
-                        .select(
-                            columns = Columns.raw(
-                                "id, food_id, user_id, quantity, pickup_status, pickup_date, created_at, " +
-                                        "food_listings(id, user_id, food_name, description, quantity, image_url, location, status, created_at), " +
-                                        "profiles(id, full_name, email, phone, role)"
-                            )
-                        ) {
-                            filter {
-                                eq("id", pickupId)
-                            }
-                        }
-                        .decodeList<PickupRequestDto>()
-
-                    val target = existingList.firstOrNull()
-                    if (target != null) {
-                        client.from("pickups")
-                            .update(PickupStatusUpdateDto(pickupStatus = mappedStatus)) {
-                                filter {
-                                    eq("id", pickupId)
-                                }
-                            }
-                        Log.d("SupabaseRepo", "Successfully updated request status for pickup $pickupId to $mappedStatus in Supabase")
+            // Update via Supabase RPC `change_pickup_status(p_pickup_id, p_new_status, p_rejection_reason)` matching exact database schema
+            try {
+                Log.d("SupabaseRepo", "Calling RPC change_pickup_status for pickup $pickupId with status $mappedStatus")
+                client.postgrest.rpc(
+                    "change_pickup_status",
+                    buildJsonObject {
+                        put("p_pickup_id", pickupId)
+                        put("p_new_status", mappedStatus)
+                        put("p_rejection_reason", reasonParam)
                     }
-                } catch (e: Exception) {
-                    Log.e("SupabaseRepo", "Failed to update request status in Supabase: ${e.message}", e)
-                }
+                )
+                Log.d("SupabaseRepo", "Successfully executed RPC change_pickup_status for pickup $pickupId")
+            } catch (e: Exception) {
+                Log.e("SupabaseRepo", "Failed RPC change_pickup_status: ${e.message}", e)
+                throw e
             }
 
-            updatedMockItem ?: mockRequests.firstOrNull { it.pickupId == pickupId }
-                ?: ManageRequestItem(
+            val refreshedList = getRequestsForCurrentUser().getOrThrow()
+            refreshedList.firstOrNull { it.pickupId == pickupId }
+                ?: updatedMockItem ?: ManageRequestItem(
                     pickupId = pickupId,
                     foodId = 101L,
                     foodName = "Makanan",
                     foodDescription = null,
                     foodImageUrl = null,
                     foodLocation = null,
-                    ownerId = currentUserId ?: "demo-user-001",
+                    ownerId = currentUserId,
                     ownerName = "Pemilik Makanan",
                     requesterId = "demo-user-002",
                     requesterName = "Penerima",

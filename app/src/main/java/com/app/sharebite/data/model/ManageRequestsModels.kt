@@ -1,5 +1,4 @@
-// TODO: Sesuaikan package dengan struktur folder project ShareBite kamu
-package com.example.sharebite.data.model
+package com.app.sharebite.data.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -8,11 +7,11 @@ object PickupStatus {
     const val PENDING = "pending"
     const val CONFIRMED = "confirmed"
     const val COMPLETED = "completed"
-    const val CANCELLED = "cancelled"
+    const val REJECTED = "rejected"
+    const val CANCELLED = "rejected"
 
-    // Alias opsional kalau ada kode lama yang masih mereferensikan ACCEPTED / REJECTED
+    // Alias opsional kalau ada kode lama yang masih mereferensikan ACCEPTED
     const val ACCEPTED = CONFIRMED
-    const val REJECTED = CANCELLED
 
     fun isPending(status: String): Boolean = status.equals(PENDING, ignoreCase = true)
 
@@ -20,7 +19,7 @@ object PickupStatus {
         PENDING -> "Menunggu"
         CONFIRMED -> "Disetujui"
         COMPLETED -> "Selesai"
-        CANCELLED -> "Ditolak"
+        REJECTED -> "Ditolak"
         else -> status.replaceFirstChar { it.uppercase() }
     }
 }

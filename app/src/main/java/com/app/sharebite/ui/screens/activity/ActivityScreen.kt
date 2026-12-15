@@ -20,10 +20,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.sharebite.data.model.ManageRequestItem
-import com.example.sharebite.data.model.PickupStatus
-import com.example.sharebite.data.model.RequestDirection
-import com.example.sharebite.ui.screens.kelola_permintaan.ManageRequestsViewModel
+import com.app.sharebite.data.model.ManageRequestItem
+import com.app.sharebite.data.model.PickupStatus
+import com.app.sharebite.data.model.RequestDirection
+import com.app.sharebite.ui.screens.kelola_permintaan.ManageRequestsViewModel
 import com.app.sharebite.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
