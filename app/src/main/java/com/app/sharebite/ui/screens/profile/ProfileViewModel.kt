@@ -86,9 +86,12 @@ class ProfileViewModel(
             return
         }
 
+        val localName = sessionManager.getActiveUserName()
+        val localEmail = sessionManager.getActiveUserEmail()
+
         if (!isValidUuid(userId)) {
-            val name = sessionManager.getActiveUserName() ?: "Pengguna ShareBite"
-            val email = sessionManager.getActiveUserEmail() ?: "user@sharebite.id"
+            val name = localName ?: "Pengguna ShareBite"
+            val email = localEmail ?: "user@sharebite.id"
             _uiState.update {
                 it.copy(
                     isLoading = false,
@@ -125,11 +128,24 @@ class ProfileViewModel(
 
             when (profileResult) {
                 is ApiResult.Success -> {
+                    val rawProfile = profileResult.data
+                    val effectiveName = if ((rawProfile.name.isBlank() || rawProfile.name == "Pengguna ShareBite") && !localName.isNullOrBlank()) {
+                        localName
+                    } else {
+                        rawProfile.name
+                    }
+                    val effectiveEmail = if ((rawProfile.email.isBlank() || rawProfile.email == "user@sharebite.id") && !localEmail.isNullOrBlank()) {
+                        localEmail
+                    } else {
+                        rawProfile.email
+                    }
+                    val finalProfile = rawProfile.copy(name = effectiveName, email = effectiveEmail)
+
                     _uiState.update { state ->
                         state.copy(
                             isLoading = false,
                             isRefreshing = false,
-                            profile = profileResult.data,
+                            profile = finalProfile,
                             stats = (statsResult as? ApiResult.Success)?.data ?: state.stats,
                             statsFailed = statsResult is ApiResult.Error,
                             error = null

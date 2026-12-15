@@ -1,5 +1,7 @@
 package com.app.sharebite.ui.navigation
 
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,14 +10,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalContext
-import android.content.Context
-import android.widget.Toast
-import com.app.sharebite.data.remote.SupabaseProvider
-import io.github.jan.supabase.auth.auth
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -23,7 +17,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.app.sharebite.ui.screens.kelola_permintaan.ManageRequestsScreen
+
 import com.app.sharebite.ui.screens.welcome.*
 import com.app.sharebite.ui.screens.auth.*
 import com.app.sharebite.ui.screens.home.*
@@ -34,13 +28,18 @@ import com.app.sharebite.ui.screens.requests.*
 import com.app.sharebite.ui.screens.history.*
 import com.app.sharebite.ui.screens.notification.*
 import com.app.sharebite.ui.screens.profile.*
+import com.app.sharebite.data.remote.SupabaseProvider
+import io.github.jan.supabase.auth.auth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 
 @Composable
 fun AppNavHost() {
 
     val navController = rememberNavController()
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     val backStackEntry by
     navController.currentBackStackEntryAsState()
@@ -55,35 +54,30 @@ fun AppNavHost() {
         Screen.INCOMING_REQUESTS
     )
 
-    fun go(route: String) {
-        navController.navigate(route)
-    }
-
     fun back() {
         navController.popBackStack()
     }
 
     fun backToWelcome() {
-        navController.navigate(Screen.WELCOME) {
-            popUpTo(Screen.WELCOME) {
-                inclusive = true
-            }
-            launchSingleTop = true
-        }
+        navController.popBackStack(Screen.WELCOME, inclusive = false)
     }
 
     fun openHome() {
         navController.navigate(Screen.HOME) {
-            popUpTo(Screen.WELCOME) {
-                inclusive = true
-            }
+            popUpTo(Screen.WELCOME) { inclusive = true }
+            launchSingleTop = true
+        }
+    }
+
+    fun go(route: String) {
+        navController.navigate(route) {
             launchSingleTop = true
         }
     }
 
     fun navigateMain(route: String) {
         navController.navigate(route) {
-            popUpTo(Screen.HOME)
+            popUpTo(Screen.HOME) { inclusive = false }
             launchSingleTop = true
         }
     }
@@ -135,7 +129,7 @@ fun AppNavHost() {
                 )
             }
 
-// 2. LOGIN
+            // 2. LOGIN
             composable(Screen.LOGIN) {
                 LoginScreen(
                     actions = listOf(
@@ -143,18 +137,8 @@ fun AppNavHost() {
                         "Daftar Akun" to {
                             go(Screen.REGISTER)
                         },
-                        "Lupa Kata Sandi" to {
-                            go("forgot_password")
-                        },
                         "Kembali" to { backToWelcome() }
                     )
-                )
-            }
-
-            // 2B. FORGOT PASSWORD
-            composable("forgot_password") {
-                ForgotPasswordScreen(
-                    onBackToLogin = { back() }
                 )
             }
 
@@ -172,13 +156,15 @@ fun AppNavHost() {
 
             // 4. HOME
             composable(Screen.HOME) {
-                HomeRoute(
-                    onFoodClick = { foodId ->
-                        go(Screen.foodDetail(foodId))
-                    },
-                    onNotificationClick = {
-                        go(Screen.NOTIFICATION)
-                    }
+                HomeScreen(
+                    actions = listOf(
+                        "Lihat Detail Makanan" to {
+                            go(Screen.foodDetail("demo-food-001"))
+                        },
+                        "Notifikasi" to {
+                            go(Screen.NOTIFICATION)
+                        }
+                    )
                 )
             }
 
@@ -233,21 +219,20 @@ fun AppNavHost() {
             // 7. ACTIVITY
             composable(Screen.ACTIVITY) {
                 ActivityScreen(
-                    onRequestClick = { requestId ->
-                        go(Screen.pickupStatus(requestId))
-                    },
-                    onIncomingClick = {
-                        go(Screen.INCOMING_REQUESTS)
-                    },
-                    onNotificationClick = {
-                        go(Screen.NOTIFICATION)
-                    },
-                    onProfileClick = {
-                        navigateMain(Screen.PROFILE)
-                    }
+                    subtitle = "Aktivitas Donasi & Pengambilan",
+                    actions = listOf(
+                        "Status Pengambilan" to {
+                            go(Screen.pickupStatus("demo-request-001"))
+                        },
+                        "Permintaan Masuk" to {
+                            go(Screen.INCOMING_REQUESTS)
+                        },
+                        "Notifikasi" to {
+                            go(Screen.NOTIFICATION)
+                        }
+                    )
                 )
             }
-
 
             // 8. PICKUP STATUS
             composable(
@@ -282,11 +267,18 @@ fun AppNavHost() {
 
             // 10. INCOMING REQUESTS
             composable(Screen.INCOMING_REQUESTS) {
-                ManageRequestsScreen(
-                    onOutgoingPickupClick = { pickupId ->
-                        go(Screen.pickupStatus(pickupId.toString()))
-                    },
-                    onBack = { back() }
+                IncomingRequestsScreen(
+                    actions = listOf(
+                        "Tinjau Permintaan" to {
+                            go(Screen.requestDetail("demo-request-001"))
+                        },
+                        "Selesaikan Pengambilan" to {
+                            go(Screen.handover("demo-request-002"))
+                        },
+                        "Pengambilan Saya" to {
+                            navigateMain(Screen.ACTIVITY)
+                        }
+                    )
                 )
             }
 
@@ -345,62 +337,53 @@ fun AppNavHost() {
             // 14. NOTIFICATION
             composable(Screen.NOTIFICATION) {
                 NotificationScreen(
-                    actions = listOf(
-                        "Kembali" to { back() }
-                    )
+                    onBack = { back() },
+                    onOpenRequestDetail = { requestId -> go(Screen.requestDetail(requestId)) },
+                    onOpenPickupStatus = { requestId -> go(Screen.pickupStatus(requestId)) },
+                    onSessionExpired = { backToWelcome() }
                 )
             }
 
             // 15. PROFILE
             composable(Screen.PROFILE) {
                 ProfileScreen(
-                    actions = listOf(
-                        "Edit Profil" to {
-                            go(Screen.EDIT_PROFILE)
-                        },
-                        "Riwayat" to {
-                            navigateMain(Screen.HISTORY)
-                        },
-                        "Notifikasi" to {
-                            go(Screen.NOTIFICATION)
-                        },
-                        "Keluar Akun (Demo)" to {
-                            scope.launch {
-                                try {
-                                    val auth = SupabaseProvider.client.auth
-                                    auth.awaitInitialization()
-                                    if (auth.currentSessionOrNull() != null) {
-                                        auth.signOut()
-                                    }
-                                    context.getSharedPreferences("sharebite_auth", Context.MODE_PRIVATE)
-                                        .edit()
-                                        .remove("active_user_id")
-                                        .remove("access_token")
-                                        .apply()
-                                    navController.navigate(Screen.WELCOME) {
-                                        popUpTo(navController.graph.id) {
-                                            inclusive = true
-                                        }
-                                        launchSingleTop = true
-                                    }
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, "Gagal keluar. Coba lagi.", Toast.LENGTH_SHORT).show()
+                    onEditProfile = { go(Screen.EDIT_PROFILE) },
+                    onOpenHistory = { navigateMain(Screen.HISTORY) },
+                    onOpenNotifications = { go(Screen.NOTIFICATION) },
+                    onLoggedOut = {
+                        scope.launch {
+                            try {
+                                val auth = SupabaseProvider.client.auth
+                                auth.awaitInitialization()
+                                if (auth.currentSessionOrNull() != null) {
+                                    auth.signOut()
                                 }
+                                context.getSharedPreferences("sharebite_auth", Context.MODE_PRIVATE)
+                                    .edit()
+                                    .remove("active_user_id")
+                                    .remove("access_token")
+                                    .apply()
+                                navController.navigate(Screen.WELCOME) {
+                                    popUpTo(navController.graph.id) {
+                                        inclusive = true
+                                    }
+                                    launchSingleTop = true
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Gagal keluar. Coba lagi.", Toast.LENGTH_SHORT).show()
                             }
                         }
-                    )
+                    }
                 )
             }
 
             // 16. EDIT PROFILE
             composable(Screen.EDIT_PROFILE) {
                 EditProfileScreen(
-                    actions = listOf(
-                        "Simpan (Demo)" to { back() },
-                        "Batal" to { back() }
-                    )
+                    onBack = { back() },
+                    onSessionInvalid = { backToWelcome() }
                 )
             }
         }

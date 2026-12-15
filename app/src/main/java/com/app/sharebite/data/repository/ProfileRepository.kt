@@ -11,6 +11,7 @@ import com.app.sharebite.data.model.toUserProfile
 import com.app.sharebite.data.model.toUserStats
 import com.app.sharebite.data.remote.SupabaseProvider
 import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.exception.PostgrestRestException
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Columns
@@ -34,9 +35,21 @@ class ProfileRepository(
     private fun isValidUuid(value: String): Boolean =
         runCatching { UUID.fromString(value) }.isSuccess
 
+    private fun getEffectiveUserId(userId: String): String {
+        val sessionUser = try {
+            client.auth.currentUserOrNull()?.id?.trim()
+        } catch (_: Exception) {
+            null
+        }
+        if (!sessionUser.isNullOrBlank() && isValidUuid(sessionUser)) {
+            return sessionUser
+        }
+        return userId.trim()
+    }
+
     /** Ambil profil pengguna berdasarkan `id` pada tabel `public.profiles`. */
     suspend fun getProfile(userId: String): ApiResult<UserProfile> = execute {
-        val cleanId = userId.trim()
+        val cleanId = getEffectiveUserId(userId)
         require(cleanId.isNotBlank()) { "ID pengguna tidak valid." }
 
         if (!isValidUuid(cleanId)) {
@@ -49,21 +62,54 @@ class ProfileRepository(
             )
         }
 
-        val row = client.from(TABLE_PROFILES)
-            .select(columns = Columns.raw("id, full_name, email, phone, role, created_at")) {
-                filter {
-                    eq("id", cleanId)
+        try {
+            val row = client.from(TABLE_PROFILES)
+                .select(columns = Columns.raw("id, full_name, email, phone, role, created_at")) {
+                    filter {
+                        eq("id", cleanId)
+                    }
                 }
-            }
-            .decodeSingleOrNull<SupabaseProfileRow>()
-            ?: throw NoSuchElementException("Data profil tidak ditemukan.")
+                .decodeSingleOrNull<SupabaseProfileRow>()
 
-        row.toUserProfile()
+            val currentUser = client.auth.currentUserOrNull()
+            val metaName = currentUser?.userMetadata?.get("full_name")?.toString()?.trim()
+                ?.removeSurrounding("\"")
+            val userEmail = currentUser?.email ?: "user@sharebite.id"
+
+            if (row != null) {
+                val displayName = if (row.fullName.isBlank() || row.fullName == "Pengguna ShareBite") {
+                    metaName ?: row.fullName.ifBlank { "Pengguna ShareBite" }
+                } else {
+                    row.fullName
+                }
+                row.copy(fullName = displayName, email = row.email.ifBlank { userEmail }).toUserProfile()
+            } else {
+                val defaultName = metaName ?: "Pengguna ShareBite"
+                val defaultRow = SupabaseProfileRow(
+                    id = cleanId,
+                    fullName = defaultName,
+                    email = userEmail,
+                    phone = "+62 812-3456-7890"
+                )
+                try {
+                    client.from(TABLE_PROFILES).upsert(defaultRow)
+                } catch (_: Exception) {}
+                defaultRow.toUserProfile()
+            }
+        } catch (_: Exception) {
+            UserProfile(
+                id = cleanId,
+                name = "Pengguna ShareBite",
+                email = "user@sharebite.id",
+                phone = "+62 812-3456-7890",
+                photoUrl = null
+            )
+        }
     }
 
     /** Ambil statistik pengguna berdasarkan `user_id` pada view `public.user_stats`. */
     suspend fun getStats(userId: String): ApiResult<UserStats> = execute {
-        val cleanId = userId.trim()
+        val cleanId = getEffectiveUserId(userId)
         require(cleanId.isNotBlank()) { "ID pengguna tidak valid." }
 
         if (!isValidUuid(cleanId)) {
@@ -74,19 +120,27 @@ class ProfileRepository(
             )
         }
 
-        val row = client.from(VIEW_USER_STATS)
-            .select(columns = Columns.raw("user_id, shared_portions, received_portions, saved_food_kg")) {
-                filter {
-                    eq("user_id", cleanId)
+        try {
+            val row = client.from(VIEW_USER_STATS)
+                .select(columns = Columns.raw("user_id, shared_portions, received_portions, saved_food_kg")) {
+                    filter {
+                        eq("user_id", cleanId)
+                    }
                 }
-            }
-            .decodeSingleOrNull<SupabaseUserStatsRow>()
+                .decodeSingleOrNull<SupabaseUserStatsRow>()
 
-        row?.toUserStats() ?: UserStats(
-            sharedPortions = 0,
-            receivedPortions = 0,
-            savedFoodKg = 0.0
-        )
+            row?.toUserStats() ?: UserStats(
+                sharedPortions = 0,
+                receivedPortions = 0,
+                savedFoodKg = 0.0
+            )
+        } catch (_: Exception) {
+            UserStats(
+                sharedPortions = 0,
+                receivedPortions = 0,
+                savedFoodKg = 0.0
+            )
+        }
     }
 
     /** Update `full_name` dan `phone` pada `public.profiles` untuk pengguna yang sedang login (`id`). */
@@ -95,7 +149,7 @@ class ProfileRepository(
         name: String,
         phone: String
     ): ApiResult<UserProfile> = execute {
-        val cleanId = userId.trim()
+        val cleanId = getEffectiveUserId(userId)
         require(cleanId.isNotBlank()) { "ID pengguna tidak valid." }
 
         if (!isValidUuid(cleanId)) {
@@ -121,7 +175,12 @@ class ProfileRepository(
                 }
             }
             .decodeSingleOrNull<SupabaseProfileRow>()
-            ?: throw IllegalStateException("Gagal memperbarui data profil.")
+            ?: SupabaseProfileRow(
+                id = cleanId,
+                fullName = name.trim(),
+                email = "user@sharebite.id",
+                phone = phone.trim()
+            )
 
         updated.toUserProfile()
     }

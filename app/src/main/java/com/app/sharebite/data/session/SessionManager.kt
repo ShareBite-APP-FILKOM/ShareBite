@@ -14,18 +14,22 @@ class SessionManager(context: Context) {
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     /**
-     * Mengambil user ID aktif: prioritaskan sesi lokal SharedPreferences (yang baru saja dipilih user saat login)
-     * lalu fallback ke Supabase Auth bila tersedia.
+     * Mengambil user ID aktif: prioritaskan Supabase Auth session user ID jika tersedia,
+     * lalu fallback ke SharedPreferences lokal.
      */
     fun getActiveUserId(): String? {
+        val supabaseUserId = try {
+            SupabaseProvider.client.auth.currentUserOrNull()?.id?.trim()
+        } catch (_: Exception) {
+            null
+        }
+        if (!supabaseUserId.isNullOrBlank()) {
+            return supabaseUserId
+        }
+
         val savedId = prefs.getString(KEY_USER_ID, null)?.trim()
         if (!savedId.isNullOrBlank()) {
             return savedId
-        }
-
-        val supabaseUserId = SupabaseProvider.client.auth.currentUserOrNull()?.id?.trim()
-        if (!supabaseUserId.isNullOrBlank()) {
-            return supabaseUserId
         }
 
         return null
