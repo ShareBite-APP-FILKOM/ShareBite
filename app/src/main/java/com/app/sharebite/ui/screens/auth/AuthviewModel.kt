@@ -8,7 +8,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.app.sharebite.data.remote.RetrofitClient
 import com.app.sharebite.data.remote.dto.ProfileDto
-import com.app.sharebite.data.remote.dto.SupabaseLoginRequest
+import com.app.sharebite.data.remote.SupabaseProvider
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.providers.builtin.Email
+import kotlinx.coroutines.CancellationException
 import com.app.sharebite.data.remote.dto.SupabaseRecoverRequest
 import com.app.sharebite.data.remote.dto.SupabaseSignUpRequest
 import kotlinx.coroutines.launch
@@ -66,7 +69,7 @@ class AuthViewModel : ViewModel() {
                                 role = "both"
                             )
                         )
-                        saveSession(context, userId, accessToken)
+                        // Registration returns to Login; only login establishes the app session.
                         onSuccess()
                     } else if (userId != null) {
                         errorMessage = "Akun dibuat, silakan cek email untuk konfirmasi sebelum login."
@@ -95,30 +98,25 @@ class AuthViewModel : ViewModel() {
             isLoading = true
             errorMessage = null
             try {
-                val api = RetrofitClient.getApiService(context)
-                val response = api.supabaseLogin(
-                    request = SupabaseLoginRequest(
-                        email = email,
-                        password = password
-                    )
-                )
-
-                if (response.isSuccessful) {
-                    val body = response.body()
-                    val userId = body?.user?.id
-                    val accessToken = body?.accessToken
-
-                    if (userId != null && accessToken != null) {
-                        saveSession(context, userId, accessToken)
-                        onSuccess()
-                    } else {
-                        errorMessage = "Gagal memverifikasi sesi akun."
-                    }
-                } else {
-                    errorMessage = "Email atau kata sandi salah."
+                val auth = SupabaseProvider.client.auth
+                auth.awaitInitialization()
+                auth.signInWith(Email) {
+                    this.email = email.trim()
+                    this.password = password
                 }
+                val session = auth.currentSessionOrNull()
+                val userId = session?.user?.id ?: auth.currentUserOrNull()?.id
+                if (session != null && !userId.isNullOrBlank()) {
+                    // Compatibility for existing screens using SharedPreferences.
+                    saveSession(context, userId, session.accessToken)
+                    onSuccess()
+                } else {
+                    errorMessage = "Gagal memverifikasi sesi akun."
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                errorMessage = "Koneksi bermasalah: ${e.localizedMessage}"
+                errorMessage = "Login gagal. Periksa email, kata sandi, dan koneksi internet."
             } finally {
                 isLoading = false
             }

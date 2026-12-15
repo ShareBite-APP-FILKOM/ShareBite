@@ -5,6 +5,7 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
 import android.content.Context
+import io.github.jan.supabase.auth.auth
 
 object RetrofitClient {
 
@@ -51,17 +52,21 @@ object RetrofitClient {
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .addInterceptor { chain ->
-                val savedToken = context
-                    ?.getSharedPreferences("sharebite_auth", Context.MODE_PRIVATE)
-                    ?.getString("access_token", null)
-
-                val requestBuilder = chain.request()
-                    .newBuilder()
+                val request = chain.request()
+                val isPublicAuth = request.url.encodedPath in setOf(
+                    "/auth/v1/signup", "/auth/v1/token", "/auth/v1/recover"
+                )
+                val requestBuilder = request.newBuilder()
                     .header("Accept", "application/json")
                     .header("apikey", SupabaseProvider.SUPABASE_ANON_KEY)
 
-                if (!savedToken.isNullOrBlank()) {
-                    requestBuilder.header("Authorization", "Bearer $savedToken")
+                // Preserve explicit authorization, e.g. the new user's profile upsert.
+                // For normal REST calls, read the SDK's current (refreshed) token.
+                if (!isPublicAuth && request.header("Authorization") == null) {
+                    val token = SupabaseProvider.client.auth.currentSessionOrNull()?.accessToken
+                    if (!token.isNullOrBlank()) {
+                        requestBuilder.header("Authorization", "Bearer $token")
+                    }
                 }
 
                 chain.proceed(requestBuilder.build())
