@@ -1,6 +1,5 @@
 package com.app.sharebite.ui.screens.activity
 
-import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,28 +17,29 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.room.withTransaction
 import com.app.sharebite.R
-import com.app.sharebite.data.local.AppDatabase
-import com.app.sharebite.data.local.entity.FoodEntity
-import com.app.sharebite.data.local.entity.RequestEntity
-import com.app.sharebite.ui.screens.pickup.rememberFoodPhoto
+import com.app.sharebite.data.remote.SupabaseProvider
+import coil3.compose.SubcomposeAsyncImage
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.postgrest.postgrest
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import com.app.sharebite.ui.theme.Epilogue
 import com.app.sharebite.ui.theme.Manrope
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -55,14 +55,75 @@ private val GoldInk = Color(0xFF765900)
 private val Green = Color(0xFF46632A)
 private val GreenBg = Color(0xFFE5EFD4)
 private val Red = Color(0xFFBA1A1A)
-private val activeStatuses = setOf("PENDING", "APPROVED")
+// Server DTO. No Room data or demo fallback is used in the live Activity screen.
+@Serializable
+private data class ActivityRemoteRow(
+    @SerialName("pickup_id") val pickupId: Long,
+    @SerialName("food_id") val foodId: Long,
+    val direction: String,
+    @SerialName("pickup_status") val pickupStatus: String,
+    @SerialName("requested_quantity") val quantity: Int,
+    @SerialName("requested_at") val requestedAt: String? = null,
+    @SerialName("food_name") val foodName: String? = null,
+    @SerialName("provider_name") val providerName: String? = null,
+    val location: String? = null,
+    @SerialName("expired_at") val expiredAt: String? = null,
+    @SerialName("image_url") val imageUrl: String? = null,
+    @SerialName("image_url_2") val imageUrl2: String? = null,
+    @SerialName("image_url_3") val imageUrl3: String? = null
+)
 
-private data class ActivityItem(val request: RequestEntity, val food: FoodEntity?, val provider: String)
-private data class ActivityData(val items: List<ActivityItem> = emptyList(), val incoming: Int = 0,
-                                val loading: Boolean = true, val error: String? = null)
+private data class ActivityRequest(
+    val id: String,
+    val quantity: Int,
+    val status: String,
+    val requestedAt: Long?
+)
+
+private data class ActivityFood(
+    val id: String,
+    val name: String,
+    val location: String,
+    val pickupDeadline: Long?,
+    val photoUrl: String?
+)
+
+private data class ActivityItem(val request: ActivityRequest, val food: ActivityFood?, val provider: String)
+private data class ActivityData(
+    val items: List<ActivityItem> = emptyList(),
+    val incoming: Int = 0,
+    val loading: Boolean = true,
+    val error: String? = null,
+    val userId: String? = null
+)
 private class CancelValidation(message: String) : Exception(message)
 
-@OptIn(ExperimentalCoroutinesApi::class)
+private fun activityEpoch(raw: String?): Long? {
+    if (raw.isNullOrBlank()) return null
+    return runCatching { Instant.parse(raw).toEpochMilli() }.getOrNull()
+        ?: runCatching { OffsetDateTime.parse(raw.replace(' ', 'T')).toInstant().toEpochMilli() }.getOrNull()
+}
+
+private fun ActivityRemoteRow.toActivityItem(): ActivityItem? {
+    val status = when (pickupStatus.lowercase(Locale.ROOT)) {
+        "pending" -> "PENDING"
+        "confirmed" -> "APPROVED"
+        else -> return null
+    }
+    return ActivityItem(
+        request = ActivityRequest(pickupId.toString(), quantity, status, activityEpoch(requestedAt)),
+        food = ActivityFood(
+            id = foodId.toString(),
+            name = foodName?.takeIf { it.isNotBlank() } ?: "Makanan tidak ditemukan",
+            location = location?.takeIf { it.isNotBlank() } ?: "Lokasi belum tersedia",
+            pickupDeadline = activityEpoch(expiredAt),
+            photoUrl = listOfNotNull(imageUrl, imageUrl2, imageUrl3)
+                .firstOrNull { it.isNotBlank() }
+        ),
+        provider = providerName?.takeIf { it.isNotBlank() } ?: "Pemberi makanan"
+    )
+}
+
 @Suppress("UNUSED_PARAMETER")
 @Composable
 fun ActivityScreen(
@@ -73,10 +134,7 @@ fun ActivityScreen(
     onNotificationClick: (() -> Unit)? = null,
     onProfileClick: (() -> Unit)? = null
 ) {
-    val context = LocalContext.current.applicationContext
-    val db = remember(context) { AppDatabase.getDatabase(context) }
-    val prefs = remember(context) { context.getSharedPreferences("sharebite_auth", Context.MODE_PRIVATE) }
-    val userId = prefs.getString("active_user_id", null).orEmpty()
+    val client = remember { SupabaseProvider.client }
     val scope = rememberCoroutineScope()
     var filter by rememberSaveable { mutableStateOf("Semua") }
     var retry by remember { mutableIntStateOf(0) }
@@ -86,31 +144,36 @@ fun ActivityScreen(
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(30_000L) } }
 
-    val data by produceState(ActivityData(), db, userId, retry) {
+    val data by produceState(ActivityData(), client, retry) {
         value = ActivityData()
-        if (userId.isBlank()) { value = ActivityData(loading = false, error = "Silakan masuk kembali untuk melihat aktivitas."); return@produceState }
         try {
-            if (db.userDao().getUserById(userId) == null) {
-                value = ActivityData(loading = false, error = "Sesi pengguna tidak ditemukan. Silakan masuk kembali.")
+            client.auth.awaitInitialization()
+            val userId = client.auth.currentSessionOrNull()?.user?.id
+                ?: client.auth.currentUserOrNull()?.id
+            if (userId.isNullOrBlank()) {
+                value = ActivityData(loading = false, error = "Silakan masuk kembali untuk melihat aktivitas.")
                 return@produceState
             }
-            val mine = db.requestDao().observeMyRequests(userId).map { requests ->
-                requests.filter { it.status in activeStatuses }
-                    .sortedWith(compareBy<RequestEntity> { if (it.status == "APPROVED") 0 else 1 }.thenByDescending { it.requestedAt })
-            }
-            val rows = combine(mine, db.foodDao().observeAllFoods()) { requests, foods -> requests to foods.associateBy { it.id } }
-                .flatMapLatest { (requests, foods) ->
-                    val ids = requests.map { it.providerId }.distinct()
-                    val names: Flow<Map<String, String>> = if (ids.isEmpty()) flowOf(emptyMap()) else combine(ids.map { id ->
-                        db.userDao().observeUserById(id).map { id to (it?.name ?: "Pemberi makanan") }
-                    }) { pairs -> pairs.toMap() }
-                    names.map { providers -> requests.map { r -> ActivityItem(r, foods[r.foodId], providers[r.providerId] ?: "Pemberi makanan") } }
-                }
-            combine(rows, db.requestDao().observeIncomingRequests(userId)) { items, incoming ->
-                ActivityData(items, incoming.count { it.status == "PENDING" }, loading = false)
-            }.collect { value = it }
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { android.util.Log.e("ShareBiteActivity", "Unable to load requests", e); value = ActivityData(loading = false, error = "Gagal memuat aktivitas.") }
+
+            val rows = client.postgrest.rpc("get_my_pickup_activity")
+                .decodeList<ActivityRemoteRow>()
+            val mine = rows.filter { it.direction == "outgoing" }
+                .mapNotNull { it.toActivityItem() }
+                .sortedWith(compareBy<ActivityItem> { if (it.request.status == "APPROVED") 0 else 1 }
+                    .thenByDescending { it.request.requestedAt ?: Long.MIN_VALUE })
+
+            value = ActivityData(
+                items = mine,
+                incoming = rows.count { it.direction == "incoming" && it.pickupStatus.equals("pending", true) },
+                loading = false,
+                userId = userId
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.e("ShareBiteActivity", "Unable to load requests", e)
+            value = ActivityData(loading = false, error = "Gagal memuat aktivitas dari Supabase.")
+        }
     }
     val incoming = onIncomingClick ?: actions.firstOrNull { it.first.contains("Permintaan Masuk", true) }?.second
     val notification = onNotificationClick ?: actions.firstOrNull { it.first.contains("Notifikasi", true) }?.second
@@ -164,6 +227,13 @@ fun ActivityScreen(
                     }
                 }
             }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { retry++ }, enabled = !data.loading && !cancelling) {
+                        AText("Muat ulang", 12, Purple, FontWeight.SemiBold)
+                    }
+                }
+            }
             if (data.loading) item { Box(Modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Purple) } }
             else if (data.error != null) item { Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) { AText(data.error.orEmpty(), 14, Red, align = TextAlign.Center); TextButton(onClick = { retry++ }) { Text("Coba lagi", color = Purple) } } }
             else if (visible.isEmpty()) item { Surface(color = Color.White, shape = RoundedCornerShape(16.dp)) { Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) { ActivityIcon(R.drawable.sb_nav_activity, 36, Purple); Spacer(Modifier.height(12.dp)); AText("Belum ada permintaan ${if (filter == "Semua") "aktif" else filter.lowercase()}", 15, Ink, FontWeight.Bold, true, align = TextAlign.Center); AText("Permintaan pengambilanmu akan muncul di sini.", 12, Muted, align = TextAlign.Center) } } }
@@ -181,18 +251,33 @@ fun ActivityScreen(
             cancelling = true
             scope.launch {
                 try {
-                    db.withTransaction {
-                        val active = prefs.getString("active_user_id", null).orEmpty()
-                        val request = db.requestDao().getRequestById(target)
-                        if (active.isBlank() || active != userId || request == null || request.recipientId != active) throw CancelValidation("Permintaan tidak ditemukan atau sesi berubah.")
-                        if (request.status != "PENDING") throw CancelValidation("Hanya permintaan yang masih menunggu dapat dibatalkan.")
-                        db.requestDao().upsertRequest(request.copy(status = "CANCELLED", cancelledAt = System.currentTimeMillis()))
+                    client.auth.awaitInitialization()
+                    val active = client.auth.currentSessionOrNull()?.user?.id
+                        ?: client.auth.currentUserOrNull()?.id
+                    if (active.isNullOrBlank() || active != data.userId) {
+                        throw CancelValidation("Sesi berubah. Silakan masuk kembali.")
                     }
+                    val pickupId = target.toLongOrNull()
+                        ?: throw CancelValidation("ID permintaan tidak valid.")
+                    // RPC checks ownership and pending status atomically on the server.
+                    client.postgrest.rpc(
+                        "change_pickup_status",
+                        buildJsonObject {
+                            put("p_pickup_id", pickupId)
+                            put("p_new_status", "cancelled")
+                        }
+                    )
                     cancelId = null
                     message = "Permintaan berhasil dibatalkan."
+                    retry++
                 } catch (e: CancellationException) { throw e }
                 catch (e: CancelValidation) { cancelId = null; message = e.message }
-                catch (e: Exception) { cancelId = null; message = "Gagal membatalkan permintaan. Coba lagi." }
+                catch (e: Exception) {
+                    android.util.Log.e("ShareBiteActivity", "Unable to cancel request", e)
+                    cancelId = null
+                    message = "Pembatalan belum dapat dikonfirmasi. Periksa status terbaru sebelum mencoba lagi."
+                    retry++
+                }
                 finally { cancelling = false }
             }
         }) { Text(if (cancelling) "Memproses..." else "Ya, Batalkan", color = Red) } },
@@ -206,7 +291,7 @@ private fun ActivityCard(item: ActivityItem, now: Long, onOpen: () -> Unit, onCa
     val request = item.request
     val food = item.food
     val approved = request.status == "APPROVED"
-    val expired = food != null && food.pickupDeadline <= now
+    val expired = food?.pickupDeadline?.let { it <= now } == true
     val name = food?.name ?: "Makanan tidak ditemukan"
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = Color.White, shadowElevation = if (approved) 2.dp else 0.dp) {
         Column {
@@ -238,7 +323,7 @@ private fun ActivityCard(item: ActivityItem, now: Long, onOpen: () -> Unit, onCa
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActivityIcon(if (approved && !expired) R.drawable.sb_activity_ready else R.drawable.sb_activity_timer, 20, if (expired) Red else if (approved) Green else GoldInk)
                         AText(when {
-                            food == null -> "Informasi pengambilan belum tersedia."
+                            food == null || food.pickupDeadline == null -> "Informasi batas pengambilan belum tersedia."
                             expired -> "Batas pengambilan sudah lewat."
                             approved -> "Siap diambil! Pemberi menyetujui. Silakan ambil sebelum ${activityTime(food.pickupDeadline)}."
                             else -> "Batas Pengambilan: Sebelum ${activityTime(food.pickupDeadline)}"
@@ -265,20 +350,29 @@ private fun ActivityCard(item: ActivityItem, now: Long, onOpen: () -> Unit, onCa
 }
 
 @Composable
-private fun ActivityPhoto(food: FoodEntity?, modifier: Modifier) {
-    val path = listOfNotNull(food?.photoUrl1, food?.photoUrl2, food?.photoUrl3).firstOrNull { it.isNotBlank() }
-    val bitmap = rememberFoodPhoto(path)
-    val fallback = when (food?.id) {
-        "demo-food-001" -> R.drawable.sb_food_nasi_ayam
-        "demo-food-002" -> R.drawable.sb_food_pastry
-        "demo-food-003" -> R.drawable.sb_food_pisang
-        "demo-food-004" -> R.drawable.sb_food_snack_box
-        else -> 0
-    }
-    when {
-        bitmap != null -> Image(bitmap, food?.name, modifier, contentScale = ContentScale.Crop)
-        fallback != 0 -> Image(painterResource(fallback), food?.name, modifier, contentScale = ContentScale.Crop)
-        else -> Box(modifier.background(Pale), contentAlignment = Alignment.Center) { AText("Foto belum tersedia", 12, Muted) }
+private fun ActivityPhoto(food: ActivityFood?, modifier: Modifier) {
+    val url = food?.photoUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }
+    if (url != null) {
+        SubcomposeAsyncImage(
+            model = url,
+            contentDescription = food?.name,
+            modifier = modifier,
+            contentScale = ContentScale.Crop,
+            loading = {
+                Box(Modifier.fillMaxSize().background(Pale), contentAlignment = Alignment.Center) {
+                    AText("Memuat foto...", 12, Muted)
+                }
+            },
+            error = {
+                Box(Modifier.fillMaxSize().background(Pale), contentAlignment = Alignment.Center) {
+                    AText("Foto belum tersedia", 12, Muted)
+                }
+            }
+        )
+    } else {
+        Box(modifier.background(Pale), contentAlignment = Alignment.Center) {
+            AText("Foto belum tersedia", 12, Muted)
+        }
     }
 }
 
@@ -297,7 +391,8 @@ private fun AText(text: String, size: Int, color: Color = Ink, weight: FontWeigh
     Text(text, modifier = modifier, color = color, fontSize = size.sp, fontWeight = weight, fontFamily = if (heading) Epilogue else Manrope, lineHeight = (size + 5).sp, maxLines = maxLines, overflow = TextOverflow.Ellipsis, textAlign = align)
 }
 
-private fun activityTime(epoch: Long): String {
+private fun activityTime(epoch: Long?): String {
+    if (epoch == null) return "Belum tersedia"
     val zone = ZoneId.of("Asia/Jakarta")
     val time = Instant.ofEpochMilli(epoch).atZone(zone)
     val day = if (time.toLocalDate() == LocalDate.now(zone)) "Hari ini" else time.format(DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.forLanguageTag("id-ID")))
