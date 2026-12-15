@@ -52,6 +52,7 @@ import java.util.Locale
 import com.app.sharebite.ui.screens.pickup.rememberFoodPhoto
 import com.app.sharebite.ui.theme.Epilogue
 import com.app.sharebite.ui.theme.Manrope
+import io.github.jan.supabase.postgrest.postgrest
 
 private val Bg = Color(0xFFFEF7FF)
 private val Purple = Color(0xFF59317E)
@@ -376,6 +377,15 @@ private data class HomeRemoteFood(
     val categories: HomeRemoteCategory? = null
 )
 
+@Serializable
+private data class HomeProviderName(
+    @SerialName("food_id")
+    val foodId: Long,
+
+    @SerialName("provider_name")
+    val providerName: String? = null
+)
+
 private data class HomeOnlineState(
     val foods: List<HomeFoodUi> = emptyList(),
     val userName: String = "Pengguna",
@@ -426,11 +436,16 @@ fun HomeRoute(
             // Invalid/ownerless, expired and own listings cannot be requested.
             // No dummy fallback: a real empty response remains an empty list.
             val now = Instant.now()
+            val providerNames = client.postgrest
+                .rpc("get_food_provider_names")
+                .decodeList<HomeProviderName>()
+                .associate { it.foodId to it.providerName
+                }
             val available = foods.mapNotNull { food ->
                 val deadline = parseHomeInstant(food.expiredAt) ?: return@mapNotNull null
                 if (food.providerId.isNullOrBlank() || food.providerId == userId ||
                     !deadline.isAfter(now)) return@mapNotNull null
-                food.toHomeUi(deadline)
+                food.toHomeUi(deadline, providerNames[food.id])
             }
             state = HomeOnlineState(
                 foods = available,
@@ -462,7 +477,11 @@ private fun parseHomeInstant(value: String?): Instant? {
         ?: runCatching { OffsetDateTime.parse(value.replace(' ', 'T')).toInstant() }.getOrNull()
 }
 
-private fun HomeRemoteFood.toHomeUi(deadline: Instant): HomeFoodUi {
+private fun HomeRemoteFood.toHomeUi(
+    deadline: Instant,
+    providerName: String?
+): HomeFoodUi
+{
     val categoryName = categories?.name.orEmpty()
     val mappedCategory = when (categoryName.trim().lowercase(Locale.ROOT)) {
         "makanan berat" -> "Makanan Berat"
@@ -476,7 +495,7 @@ private fun HomeRemoteFood.toHomeUi(deadline: Instant): HomeFoodUi {
         id = id.toString(),
         name = name,
         // RLS currently allows users to read only their own profile.
-        provider = "Pemberi makanan",
+        provider = providerName?.takeIf { it.isNotBlank() } ?: "Pemberi makanan",
         category = mappedCategory,
         availablePortions = quantity,
         location = location?.takeIf { it.isNotBlank() } ?: "Lokasi belum tersedia",
