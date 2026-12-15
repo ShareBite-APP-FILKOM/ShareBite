@@ -1,6 +1,5 @@
 package com.app.sharebite.ui.screens.pickup
 
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -25,17 +24,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.room.withTransaction
 import com.app.sharebite.R
-import com.app.sharebite.data.local.AppDatabase
-import com.app.sharebite.data.local.entity.FoodEntity
-import com.app.sharebite.data.local.entity.RequestEntity
+import com.app.sharebite.data.remote.SupabaseProvider
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.postgrest.postgrest
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import coil3.compose.SubcomposeAsyncImage
+import java.time.OffsetDateTime
 import com.app.sharebite.ui.theme.Epilogue
 import com.app.sharebite.ui.theme.Manrope
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -55,15 +57,74 @@ private val SGreenBg = Color(0xFFE5EFD4)
 private val SRed = Color(0xFFBA1A1A)
 private val SRedBg = Color(0xFFFFDAD6)
 
+@Serializable
+private data class StatusRemoteRow(
+    @SerialName("pickup_id") val pickupId: Long,
+    @SerialName("food_id") val foodId: Long,
+    @SerialName("pickup_status") val pickupStatus: String,
+    @SerialName("requested_quantity") val quantity: Int,
+    @SerialName("requested_at") val requestedAt: String? = null,
+    @SerialName("approved_at") val approvedAt: String? = null,
+    @SerialName("completed_at") val completedAt: String? = null,
+    @SerialName("cancelled_at") val cancelledAt: String? = null,
+    @SerialName("status_updated_at") val statusUpdatedAt: String? = null,
+    @SerialName("rejection_reason") val rejectionReason: String? = null,
+    val note: String? = null,
+    @SerialName("food_name") val foodName: String? = null,
+    @SerialName("provider_name") val providerName: String? = null,
+    @SerialName("provider_phone") val providerPhone: String? = null,
+    val location: String? = null,
+    @SerialName("expired_at") val expiredAt: String? = null,
+    @SerialName("image_url") val imageUrl: String? = null,
+    @SerialName("image_url_2") val imageUrl2: String? = null,
+    @SerialName("image_url_3") val imageUrl3: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null
+)
+
+private data class StatusRequest(
+    val status: String,
+    val quantity: Int,
+    val requestedAt: Long?,
+    val approvedAt: Long?,
+    val completedAt: Long?,
+    val cancelledAt: Long?,
+    val statusUpdatedAt: Long?,
+    val rejectionReason: String?,
+    val note: String?
+)
+
+private data class StatusFood(
+    val name: String,
+    val location: String,
+    val pickupDeadline: Long?,
+    val photoUrl1: String?,
+    val photoUrl2: String?,
+    val photoUrl3: String?,
+    val latitude: Double?,
+    val longitude: Double?
+)
+
+private fun parseStatusTime(raw: String?): Long? {
+    if (raw.isNullOrBlank()) return null
+    return runCatching { Instant.parse(raw).toEpochMilli() }.getOrNull()
+        ?: runCatching { OffsetDateTime.parse(raw.replace(' ', 'T')).toInstant().toEpochMilli() }.getOrNull()
+}
+
 private sealed interface StatusState {
     data object Loading : StatusState
     data class Failure(val message: String, val retryable: Boolean = false) : StatusState
-    data class Ready(val request: RequestEntity, val food: FoodEntity?, val provider: String) : StatusState
+    data class Ready(
+        val request: StatusRequest,
+        val food: StatusFood,
+        val provider: String,
+        val providerPhone: String?,
+        val userId: String
+    ) : StatusState
 }
 private class StatusValidation(message: String) : Exception(message)
 
-// Room-only UC02 prototype. Provider approval and handover belong to UC03.
-@OptIn(ExperimentalCoroutinesApi::class)
+// UC02: recipient status is read from Supabase. Provider actions belong to UC03.
 @Composable
 fun PickupStatusScreen(
     subtitle: String = "",
@@ -71,9 +132,7 @@ fun PickupStatusScreen(
     requestId: String = subtitle.removePrefix("Request ID:").trim()
 ) {
     val context = LocalContext.current
-    val db = remember(context) { AppDatabase.getDatabase(context) }
-    val prefs = remember(context) { context.getSharedPreferences("sharebite_auth", Context.MODE_PRIVATE) }
-    val userId = prefs.getString("active_user_id", null).orEmpty()
+    val client = remember { SupabaseProvider.client }
     val back = actions.firstOrNull { it.first.equals("Kembali", true) }?.second
     val scope = rememberCoroutineScope()
     var retry by remember { mutableIntStateOf(0) }
@@ -82,27 +141,50 @@ fun PickupStatusScreen(
     var feedback by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(30_000L) } }
-    val state by produceState<StatusState>(StatusState.Loading, requestId, userId, retry, db) {
+    val state by produceState<StatusState>(StatusState.Loading, requestId, retry, client) {
         value = StatusState.Loading
-        if (userId.isBlank() || dbUserMissing(db, userId)) {
-            value = StatusState.Failure("Silakan masuk kembali untuk melihat status pengambilan.")
-            return@produceState
-        }
-        if (requestId.isBlank()) {
-            value = StatusState.Failure("ID permintaan tidak tersedia.")
+        val pickupId = requestId.toLongOrNull()
+        if (pickupId == null || pickupId <= 0) {
+            value = StatusState.Failure("ID permintaan tidak valid.")
             return@produceState
         }
         try {
-            db.requestDao().observeRequestById(requestId).flatMapLatest { request ->
-                if (request == null || request.recipientId != userId) {
-                    flowOf<StatusState>(StatusState.Failure("Permintaan tidak ditemukan atau bukan milik akun ini."))
-                } else {
-                    combine(db.foodDao().observeFoodById(request.foodId), db.userDao().observeUserById(request.providerId)) { food, provider ->
-                        val ready: StatusState = StatusState.Ready(request, food, provider?.name ?: "Pemberi makanan")
-                        ready
-                    }
-                }
-            }.collect { value = it }
+            client.auth.awaitInitialization()
+            val userId = client.auth.currentSessionOrNull()?.user?.id
+                ?: client.auth.currentUserOrNull()?.id
+            if (userId.isNullOrBlank()) {
+                value = StatusState.Failure("Silakan masuk kembali untuk melihat status pengambilan.")
+                return@produceState
+            }
+            val row = client.postgrest.rpc(
+                "get_my_pickup_status",
+                buildJsonObject { put("p_pickup_id", pickupId) }
+            ).decodeList<StatusRemoteRow>().firstOrNull()
+            if (row == null) {
+                value = StatusState.Failure("Permintaan tidak ditemukan atau bukan milik akun ini.")
+                return@produceState
+            }
+            val status = when (row.pickupStatus.lowercase(Locale.ROOT)) {
+                "confirmed" -> "APPROVED"
+                else -> row.pickupStatus.uppercase(Locale.ROOT)
+            }
+            value = StatusState.Ready(
+                request = StatusRequest(
+                    status, row.quantity, parseStatusTime(row.requestedAt),
+                    parseStatusTime(row.approvedAt), parseStatusTime(row.completedAt),
+                    parseStatusTime(row.cancelledAt), parseStatusTime(row.statusUpdatedAt),
+                    row.rejectionReason, row.note
+                ),
+                food = StatusFood(
+                    row.foodName?.takeIf { it.isNotBlank() } ?: "Makanan tidak ditemukan",
+                    row.location?.takeIf { it.isNotBlank() } ?: "Lokasi belum tersedia",
+                    parseStatusTime(row.expiredAt), row.imageUrl, row.imageUrl2, row.imageUrl3,
+                    row.latitude, row.longitude
+                ),
+                provider = row.providerName?.takeIf { it.isNotBlank() } ?: "Pemberi makanan",
+                providerPhone = row.providerPhone?.takeIf { it.isNotBlank() },
+                userId = userId
+            )
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             android.util.Log.e("ShareBiteStatus", "Failed to read request", e)
@@ -116,7 +198,10 @@ fun PickupStatusScreen(
             }
             SIcon(R.drawable.sb_welcome_logo, 30, null, "Logo ShareBite")
             Spacer(Modifier.width(8.dp))
-            SText("Status Pengambilan", 18, SInk, FontWeight.Bold, true)
+            SText("Status Pengambilan", 18, SInk, FontWeight.Bold, true, Modifier.weight(1f))
+            TextButton(onClick = { retry++ }, enabled = !cancelling && state !is StatusState.Loading) {
+                Text("Muat ulang", color = SPurple, fontSize = 11.sp)
+            }
         }
         when (val current = state) {
             StatusState.Loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = SPurple) }
@@ -134,14 +219,27 @@ fun PickupStatusScreen(
                     StatusTimeline(request)
                     when (status) {
                         "PENDING" -> StatusNotice("Menunggu persetujuan", "Permintaan belum menjamin stok. Tunggu pemberi menyetujui sebelum datang ke lokasi.", SGold, SGoldInk, R.drawable.sb_home_clock)
-                        "APPROVED" -> StatusNotice("Permintaan disetujui", if (food != null && food.pickupDeadline <= now) "Batas pengambilan sudah lewat. Konfirmasi kepada pemberi." else "Ambil sesuai jumlah yang disetujui dan batas waktu pengambilan.", SGreenBg, SGreen, R.drawable.sb_activity_approved)
+                        "APPROVED" -> StatusNotice("Permintaan disetujui", if (food.pickupDeadline?.let { it <= now } == true) "Batas pengambilan sudah lewat. Konfirmasi kepada pemberi." else "Ambil sesuai jumlah yang disetujui dan batas waktu pengambilan.", SGreenBg, SGreen, R.drawable.sb_activity_approved)
                         "REJECTED" -> StatusNotice("Permintaan ditolak", request.rejectionReason?.takeIf { it.isNotBlank() } ?: "Pemberi belum memberikan alasan penolakan.", SRedBg, SRed, R.drawable.sb_confirm_info)
                         "COMPLETED" -> StatusNotice("Pengambilan selesai", "Terima kasih sudah berpartisipasi dalam berbagi makanan.", SGreenBg, SGreen, R.drawable.sb_activity_approved)
                         "CANCELLED" -> StatusNotice("Permintaan dibatalkan", "Permintaan ini tidak lagi aktif.", SPale, SMuted, R.drawable.sb_confirm_close)
                         else -> StatusNotice("Status belum dikenali", "Status tersimpan: ${request.status}", SPale, SMuted, R.drawable.sb_confirm_info)
                     }
-                    if (food != null) {
-                        LocationSchedule(food, status in setOf("PENDING", "APPROVED")) {
+                    request.note?.takeIf { it.isNotBlank() }?.let { note ->
+                        StatusCard {
+                            SText("Catatan Pengambilan", 16, SInk, FontWeight.Bold, true)
+                            SText(note, 13, SMuted)
+                        }
+                    }
+                    if (status == "APPROVED") {
+                        StatusCard {
+                            SText("Kontak Pemberi", 16, SInk, FontWeight.Bold, true)
+                            SText(current.providerPhone ?: "Nomor telepon belum tersedia.", 14, SMuted)
+                        }
+                    }
+                    run {
+                        LocationSchedule(food, status == "APPROVED" &&
+                                (food.latitude != null && food.longitude != null || food.location != "Lokasi belum tersedia")) {
                             val target = if (food.latitude != null && food.longitude != null) "${food.latitude},${food.longitude}" else food.location
                             try {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/search/?api=1&query=${Uri.encode(target)}")))
@@ -170,28 +268,39 @@ fun PickupStatusScreen(
             cancelling = true
             scope.launch {
                 try {
-                    db.withTransaction {
-                        val active = prefs.getString("active_user_id", null).orEmpty()
-                        val request = db.requestDao().getRequestById(requestId)
-                        if (active.isBlank() || active != userId || request == null || request.recipientId != active) throw StatusValidation("Permintaan bukan milik akun aktif.")
-                        if (request.status != "PENDING") throw StatusValidation("Hanya permintaan yang masih menunggu dapat dibatalkan.")
-                        // Pending requests have not reserved stock; do not change food quantity.
-                        db.requestDao().upsertRequest(request.copy(status = "CANCELLED", cancelledAt = System.currentTimeMillis()))
-                    }
+                    client.auth.awaitInitialization()
+                    val active = client.auth.currentSessionOrNull()?.user?.id
+                        ?: client.auth.currentUserOrNull()?.id
+                    val current = state as? StatusState.Ready
+                    if (active.isNullOrBlank() || current == null || active != current.userId)
+                        throw StatusValidation("Sesi berubah. Silakan masuk kembali.")
+                    if (current.request.status != "PENDING")
+                        throw StatusValidation("Hanya permintaan yang masih menunggu dapat dibatalkan.")
+                    val pickupId = requestId.toLongOrNull()
+                        ?: throw StatusValidation("ID permintaan tidak valid.")
+                    // Ownership and status are checked again atomically in the RPC.
+                    client.postgrest.rpc(
+                        "change_pickup_status",
+                        buildJsonObject {
+                            put("p_pickup_id", pickupId)
+                            put("p_new_status", "cancelled")
+                        }
+                    )
+                    retry++
                     feedback = "Permintaan berhasil dibatalkan."
                 } catch (e: CancellationException) { throw e }
                 catch (e: StatusValidation) { feedback = e.message }
-                catch (e: Exception) { feedback = "Gagal membatalkan permintaan. Coba lagi." }
+                catch (e: Exception) {
+                    android.util.Log.e("ShareBiteStatus", "Failed to cancel request", e)
+                    feedback = "Pembatalan belum dapat dikonfirmasi. Periksa status terbaru sebelum mencoba lagi."
+                    retry++
+                }
                 finally { cancelling = false; askCancel = false }
             }
         }) { Text(if (cancelling) "Memproses..." else "Ya, Batalkan", color = SRed) } }
     )
     feedback?.let { message -> AlertDialog(onDismissRequest = { feedback = null }, title = { SText("Informasi", 18, SInk, FontWeight.Bold, true) }, text = { SText(message, 14, SMuted) }, confirmButton = { TextButton(onClick = { feedback = null }) { Text("OK", color = SPurple) } }) }
 }
-
-private suspend fun dbUserMissing(db: AppDatabase, id: String): Boolean = try {
-    db.userDao().getUserById(id) == null
-} catch (e: CancellationException) { throw e } catch (_: Exception) { true }
 
 @Composable
 private fun StatusSummary(state: StatusState.Ready) {
@@ -214,12 +323,12 @@ private fun StatusSummary(state: StatusState.Ready) {
                     SIcon(if (status == "APPROVED" || status == "COMPLETED") R.drawable.sb_activity_approved else R.drawable.sb_home_clock, 14, tint)
                     Spacer(Modifier.width(4.dp)); SText(label, 11, tint, FontWeight.SemiBold)
                 }
-                SText(food?.name ?: "Makanan tidak ditemukan", 18, SInk, FontWeight.Bold, true)
+                SText(food.name, 18, SInk, FontWeight.Bold, true)
                 SText(statusTime(request.requestedAt), 12, SMuted)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) { SIcon(R.drawable.sb_activity_store, 16, SPurple); SText(state.provider, 13, SInk, FontWeight.SemiBold) }
             }
         }
-        if (food != null) {
+        run {
             HorizontalDivider(color = SLavender)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { SIcon(R.drawable.sb_home_location, 18, SPurple); SText(food.location, 13, SMuted, modifier = Modifier.weight(1f)) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { SIcon(R.drawable.sb_home_clock, 18, SPurple); SText("Batas ambil: ${statusTime(food.pickupDeadline)}", 13, SInk, FontWeight.SemiBold, modifier = Modifier.weight(1f)) }
@@ -228,7 +337,7 @@ private fun StatusSummary(state: StatusState.Ready) {
 }
 
 @Composable
-private fun StatusTimeline(request: RequestEntity) {
+private fun StatusTimeline(request: StatusRequest) {
     val status = request.status.uppercase(Locale.ROOT)
     val approved = status in setOf("APPROVED", "COMPLETED")
     val terminal = status in setOf("REJECTED", "CANCELLED")
@@ -239,7 +348,7 @@ private fun StatusTimeline(request: RequestEntity) {
         }
         Step("Permintaan Dikirim", "Permintaan ${request.quantity} porsi telah tersimpan.", request.requestedAt, true, false, false)
         if (terminal) {
-            Step(if (status == "REJECTED") "Permintaan Ditolak" else "Permintaan Dibatalkan", if (status == "REJECTED") "Permintaan tidak disetujui pemberi." else "Permintaan dibatalkan oleh penerima.", request.cancelledAt, false, true, true)
+            Step(if (status == "REJECTED") "Permintaan Ditolak" else "Permintaan Dibatalkan", if (status == "REJECTED") "Permintaan tidak disetujui pemberi." else "Permintaan dibatalkan oleh penerima.", if (status == "REJECTED") request.statusUpdatedAt else request.cancelledAt ?: request.statusUpdatedAt, false, true, true)
         } else {
             Step("Menunggu Persetujuan", "Pemberi meninjau permintaanmu.", null, approved, status == "PENDING", false)
             Step("Permintaan Disetujui", "Ambil makanan setelah persetujuan.", request.approvedAt, approved, status == "APPROVED", false)
@@ -266,7 +375,7 @@ private fun Step(title: String, description: String, time: Long?, done: Boolean,
 }
 
 @Composable
-private fun LocationSchedule(food: FoodEntity, showDirections: Boolean, onDirections: () -> Unit) {
+private fun LocationSchedule(food: StatusFood, showDirections: Boolean, onDirections: () -> Unit) {
     StatusCard {
         SText("Lokasi & Jadwal Pengambilan", 18, SInk, FontWeight.Bold, true)
         Column(Modifier.fillMaxWidth().background(SPale, RoundedCornerShape(12.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -297,10 +406,23 @@ private fun StatusCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun StatusFoodPhoto(food: FoodEntity?, modifier: Modifier) {
-    val image = rememberFoodPhoto(listOfNotNull(food?.photoUrl1, food?.photoUrl2, food?.photoUrl3).firstOrNull { it.isNotBlank() })
-    val fallback = when (food?.id) { "demo-food-001" -> R.drawable.sb_food_nasi_ayam; "demo-food-002" -> R.drawable.sb_food_pastry; "demo-food-003" -> R.drawable.sb_food_pisang; "demo-food-004" -> R.drawable.sb_food_snack_box; else -> 0 }
-    when { image != null -> Image(image, "Foto makanan", modifier, contentScale = ContentScale.Crop); fallback != 0 -> Image(painterResource(fallback), "Foto makanan demo", modifier, contentScale = ContentScale.Crop); else -> Box(modifier.background(SPale), contentAlignment = Alignment.Center) { SText("Foto belum tersedia", 10, SMuted, align = TextAlign.Center) } }
+private fun StatusFoodPhoto(food: StatusFood?, modifier: Modifier) {
+    val url = listOfNotNull(food?.photoUrl1, food?.photoUrl2, food?.photoUrl3)
+        .firstOrNull { it.isNotBlank() }
+    if (url != null && url.startsWith("https://", ignoreCase = true)) {
+        SubcomposeAsyncImage(
+            model = url,
+            contentDescription = "Foto makanan",
+            modifier = modifier,
+            contentScale = ContentScale.Crop,
+            loading = { Box(Modifier.fillMaxSize().background(SPale), contentAlignment = Alignment.Center) { SText("Memuat foto...", 10, SMuted) } },
+            error = { Box(Modifier.fillMaxSize().background(SPale), contentAlignment = Alignment.Center) { SText("Foto belum tersedia", 10, SMuted, align = TextAlign.Center) } }
+        )
+    } else {
+        Box(modifier.background(SPale), contentAlignment = Alignment.Center) {
+            SText("Foto belum tersedia", 10, SMuted, align = TextAlign.Center)
+        }
+    }
 }
 
 @Composable
@@ -313,4 +435,7 @@ private fun SText(text: String, size: Int, color: Color = SInk, weight: FontWeig
     Text(text, modifier, color = color, fontSize = size.sp, fontWeight = weight, fontFamily = if (heading) Epilogue else Manrope, lineHeight = (size + 5).sp, textAlign = align)
 }
 
-private fun statusTime(epoch: Long): String = Instant.ofEpochMilli(epoch).atZone(ZoneId.of("Asia/Jakarta")).format(DateTimeFormatter.ofPattern("dd MMM yyyy, HH.mm 'WIB'", Locale.forLanguageTag("id-ID")))
+private fun statusTime(epoch: Long?): String = epoch?.let {
+    Instant.ofEpochMilli(it).atZone(ZoneId.of("Asia/Jakarta"))
+        .format(DateTimeFormatter.ofPattern("dd MMM yyyy, HH.mm 'WIB'", Locale.forLanguageTag("id-ID")))
+} ?: "Belum tersedia"
