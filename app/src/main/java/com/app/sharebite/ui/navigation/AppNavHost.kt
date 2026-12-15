@@ -28,6 +28,7 @@ import com.app.sharebite.ui.screens.requests.*
 import com.app.sharebite.ui.screens.history.*
 import com.app.sharebite.ui.screens.notification.*
 import com.app.sharebite.ui.screens.profile.*
+import com.app.sharebite.ui.screens.kelola_permintaan.ManageRequestsScreen
 import com.app.sharebite.data.remote.SupabaseProvider
 import io.github.jan.supabase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -137,6 +138,9 @@ fun AppNavHost() {
                         "Daftar Akun" to {
                             go(Screen.REGISTER)
                         },
+                        "Lupa Kata Sandi" to {
+                            go(Screen.FORGOT_PASSWORD)
+                        },
                         "Kembali" to { backToWelcome() }
                     )
                 )
@@ -151,6 +155,13 @@ fun AppNavHost() {
                         },
                         "Kembali" to { backToWelcome() }
                     )
+                )
+            }
+
+            // 3b. FORGOT PASSWORD
+            composable(Screen.FORGOT_PASSWORD) {
+                ForgotPasswordScreen(
+                    onBackToLogin = { back() }
                 )
             }
 
@@ -210,21 +221,10 @@ fun AppNavHost() {
                 )
             }
 
-            // 7. ACTIVITY
+            // 7. ACTIVITY -> ManageRequestsScreen
             composable(Screen.ACTIVITY) {
-                ActivityScreen(
-                    subtitle = "Aktivitas Donasi & Pengambilan",
-                    actions = listOf(
-                        "Status Pengambilan" to {
-                            go(Screen.pickupStatus("demo-request-001"))
-                        },
-                        "Permintaan Masuk" to {
-                            go(Screen.INCOMING_REQUESTS)
-                        },
-                        "Notifikasi" to {
-                            go(Screen.NOTIFICATION)
-                        }
-                    )
+                ManageRequestsScreen(
+                    onBack = { back() }
                 )
             }
 
@@ -259,24 +259,14 @@ fun AppNavHost() {
                 )
             }
 
-            // 10. INCOMING REQUESTS
+            // 10. INCOMING REQUESTS -> ManageRequestsScreen
             composable(Screen.INCOMING_REQUESTS) {
-                IncomingRequestsScreen(
-                    actions = listOf(
-                        "Tinjau Permintaan" to {
-                            go(Screen.requestDetail("demo-request-001"))
-                        },
-                        "Selesaikan Pengambilan" to {
-                            go(Screen.handover("demo-request-002"))
-                        },
-                        "Pengambilan Saya" to {
-                            navigateMain(Screen.ACTIVITY)
-                        }
-                    )
+                ManageRequestsScreen(
+                    onBack = { back() }
                 )
             }
 
-            // 11. REQUEST DETAIL
+            // 11. REQUEST DETAIL -> ManageRequestsScreen
             composable(
                 route = Screen.REQUEST_DETAIL,
                 arguments = listOf(
@@ -284,22 +274,13 @@ fun AppNavHost() {
                         type = NavType.StringType
                     }
                 )
-            ) { entry ->
-
-                val requestId = entry.arguments
-                    ?.getString("requestId").orEmpty()
-
-                RequestDetailScreen(
-                    subtitle = "Request ID: $requestId",
-                    actions = listOf(
-                        "Setujui (Demo)" to { back() },
-                        "Tolak (Demo)" to { back() },
-                        "Kembali" to { back() }
-                    )
+            ) {
+                ManageRequestsScreen(
+                    onBack = { back() }
                 )
             }
 
-            // 12. HANDOVER
+            // 12. HANDOVER -> ManageRequestsScreen
             composable(
                 route = Screen.HANDOVER,
                 arguments = listOf(
@@ -307,19 +288,9 @@ fun AppNavHost() {
                         type = NavType.StringType
                     }
                 )
-            ) { entry ->
-
-                val requestId = entry.arguments
-                    ?.getString("requestId").orEmpty()
-
-                HandoverScreen(
-                    subtitle = "Request ID: $requestId",
-                    actions = listOf(
-                        "Selesaikan (Demo)" to {
-                            navigateMain(Screen.HISTORY)
-                        },
-                        "Kembali" to { back() }
-                    )
+            ) {
+                ManageRequestsScreen(
+                    onBack = { back() }
                 )
             }
 
@@ -341,7 +312,6 @@ fun AppNavHost() {
             // 15. PROFILE
             composable(Screen.PROFILE) {
                 ProfileScreen(
-                    onEditProfile = { go(Screen.EDIT_PROFILE) },
                     onOpenHistory = { navigateMain(Screen.HISTORY) },
                     onOpenNotifications = { go(Screen.NOTIFICATION) },
                     onLoggedOut = {

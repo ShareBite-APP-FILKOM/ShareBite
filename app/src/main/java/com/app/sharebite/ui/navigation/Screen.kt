@@ -8,6 +8,7 @@ object Screen {
     const val WELCOME = "welcome"
     const val LOGIN = "login"
     const val REGISTER = "register"
+    const val FORGOT_PASSWORD = "forgot_password"
 
     // Main Navigation
     const val HOME = "home"
