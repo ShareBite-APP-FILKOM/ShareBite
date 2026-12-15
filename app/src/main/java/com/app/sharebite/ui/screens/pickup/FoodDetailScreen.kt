@@ -39,22 +39,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.app.sharebite.R
-import com.app.sharebite.data.local.AppDatabase
-import com.app.sharebite.data.local.entity.FoodEntity
+import com.app.sharebite.data.remote.SupabaseProvider
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Columns
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import coil3.compose.SubcomposeAsyncImage
 import com.app.sharebite.ui.theme.Epilogue
 import com.app.sharebite.ui.theme.Manrope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.URL
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -69,16 +71,69 @@ private val DetailLavender = Color(0xFFE9DFF1)
 private val DetailGold = Color(0xFFFFDF93)
 private val DetailRed = Color(0xFFBA1A1A)
 
-// The UI is independent of the source. Room is used temporarily until the
-// team's Supabase schema, auth and repository contract are agreed.
+// Online DTO uses the real bigint food ID and preserves missing fields.
+@Serializable
+private data class DetailRemoteCategory(
+    @SerialName("category_name") val name: String
+)
+
+@Serializable
+private data class DetailRemoteProvider(
+    @SerialName("food_id") val foodId: Long,
+    @SerialName("provider_name") val providerName: String? = null
+)
+
+@Serializable
+private data class DetailRemoteFood(
+    @SerialName("id") val remoteId: Long,
+    @SerialName("user_id") val providerId: String? = null,
+    @SerialName("food_name") val name: String,
+    @SerialName("description") val remoteDescription: String? = null,
+    @SerialName("quantity") val availablePortions: Int,
+    @SerialName("image_url") val photoUrl1: String? = null,
+    @SerialName("image_url_2") val photoUrl2: String? = null,
+    @SerialName("image_url_3") val photoUrl3: String? = null,
+    @SerialName("location") val remoteLocation: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    @SerialName("prepared_at") val preparedAtRaw: String? = null,
+    @SerialName("expired_at") val deadlineRaw: String? = null,
+    @SerialName("food_condition") val conditionRaw: String? = null,
+    @SerialName("allergens") val allergensRaw: String? = null,
+    @SerialName("safety_confirmed") val safetyConfirmed: Boolean = false,
+    val status: String? = null,
+    val categories: DetailRemoteCategory? = null
+) {
+    val id: String get() = remoteId.toString()
+    val description: String get() = remoteDescription.orEmpty()
+    val location: String get() = remoteLocation?.takeIf { it.isNotBlank() } ?: "Lokasi belum tersedia"
+    val preparedAt: Long? get() = parseDetailTimestamp(preparedAtRaw)
+    val pickupDeadline: Long? get() = parseDetailTimestamp(deadlineRaw)
+    val foodCondition: String get() = conditionRaw.orEmpty()
+    val allergens: String get() = allergensRaw.orEmpty()
+    val category: String get() = when (categories?.name.orEmpty().trim().lowercase(Locale.ROOT)) {
+        "makanan berat" -> "Makanan Berat"
+        "roti dan bakery", "roti & pastry", "roti dan pastry" -> "Roti & Pastry"
+        "buah-buahan", "sayuran", "sayuran & mentah", "buah & sayur" -> "Buah & Sayur"
+        "snack", "minuman", "minuman & camilan" -> "Minuman & Camilan"
+        else -> categories?.name?.takeIf { it.isNotBlank() } ?: "Lainnya"
+    }
+}
+
+private fun parseDetailTimestamp(value: String?): Long? {
+    if (value.isNullOrBlank()) return null
+    return runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()
+        ?: runCatching { OffsetDateTime.parse(value.replace(' ', 'T')).toInstant().toEpochMilli() }.getOrNull()
+}
+
 private sealed interface DetailState {
     data object Loading : DetailState
     data object Missing : DetailState
     data object Error : DetailState
-    data class Ready(val food: FoodEntity, val provider: String) : DetailState
+    data object LoginRequired : DetailState
+    data class Ready(val food: DetailRemoteFood, val provider: String, val viewerId: String) : DetailState
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 fun FoodDetailScreen(
     subtitle: String = "",
@@ -86,25 +141,44 @@ fun FoodDetailScreen(
     foodId: String = subtitle.removePrefix("Food ID:").trim()
 ) {
     val context = LocalContext.current
-    val db = remember(context) { AppDatabase.getDatabase(context) }
+    val client = remember { SupabaseProvider.client }
     var retry by remember(foodId) { mutableIntStateOf(0) }
-    val state by produceState<DetailState>(DetailState.Loading, foodId, retry, db) {
+    val state by produceState<DetailState>(DetailState.Loading, foodId, retry, client) {
         value = DetailState.Loading
-        if (foodId.isBlank()) {
+        val remoteId = foodId.toLongOrNull()
+        if (remoteId == null || remoteId <= 0) {
             value = DetailState.Missing
             return@produceState
         }
         try {
-            db.foodDao().observeFoodById(foodId).flatMapLatest { food ->
-                if (food == null) flowOf<DetailState>(DetailState.Missing)
-                else db.userDao().observeUserById(food.providerId).map { user ->
-                    val ready: DetailState = DetailState.Ready(food, user?.name ?: "Pemberi makanan")
-                    ready
-                }
-            }.collect { value = it }
+            client.auth.awaitInitialization()
+            val viewerId = client.auth.currentSessionOrNull()?.user?.id
+                ?: client.auth.currentUserOrNull()?.id
+            if (viewerId == null) {
+                value = DetailState.LoginRequired
+                return@produceState
+            }
+            val food = client.from("food_listings")
+                .select(columns = Columns.raw(
+                    "id,user_id,food_name,description,quantity,image_url,image_url_2,image_url_3," +
+                            "location,latitude,longitude,prepared_at,expired_at,food_condition,allergens," +
+                            "safety_confirmed,status,categories(category_name)"
+                )) {
+                    filter { eq("id", remoteId) }
+                }.decodeList<DetailRemoteFood>().firstOrNull()
+            if (food == null) {
+                value = DetailState.Missing
+                return@produceState
+            }
+            val provider = client.postgrest.rpc("get_food_provider_names")
+                .decodeList<DetailRemoteProvider>()
+                .firstOrNull { it.foodId == remoteId }
+                ?.providerName?.takeIf { it.isNotBlank() } ?: "Pemberi makanan"
+            value = DetailState.Ready(food, provider, viewerId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            android.util.Log.e("ShareBiteDetail", "Failed to load food detail", e)
             value = DetailState.Error
         }
     }
@@ -124,6 +198,7 @@ fun FoodDetailScreen(
                 CircularProgressIndicator(color = DetailPurple)
             }
             DetailState.Missing -> DetailMessage("Makanan tidak ditemukan", "Data mungkin sudah dihapus atau belum tersinkronisasi.", "Kembali", back)
+            DetailState.LoginRequired -> DetailMessage("Sesi login belum tersedia", "Silakan kembali dan login ulang.", "Kembali", back)
             DetailState.Error -> DetailMessage("Gagal memuat makanan", "Coba lagi untuk mengambil informasi makanan.", "Coba lagi", { retry++ })
             is DetailState.Ready -> {
                 val food = current.food
@@ -131,7 +206,9 @@ fun FoodDetailScreen(
                 LaunchedEffect(food.id) {
                     while (true) { now = System.currentTimeMillis(); delay(1000) }
                 }
-                val available = food.status.equals("AVAILABLE", true) && food.availablePortions > 0 && food.pickupDeadline > now
+                val available = food.status.equals("AVAILABLE", true) && food.availablePortions > 0 &&
+                        (food.pickupDeadline ?: 0L) > now && !food.providerId.isNullOrBlank() &&
+                        food.providerId != current.viewerId
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
                     Box(Modifier.fillMaxWidth()) {
                         DetailHero(food, available) {
@@ -197,7 +274,7 @@ private fun DetailMessage(title: String, message: String, label: String, action:
 }
 
 @Composable
-private fun DetailHero(food: FoodEntity, available: Boolean, share: () -> Unit) {
+private fun DetailHero(food: DetailRemoteFood, available: Boolean, share: () -> Unit) {
     val fallback = when (food.id) {
         "demo-food-001" -> detailResource("sb_detail_nasi_ayam").takeIf { it != 0 } ?: R.drawable.sb_food_nasi_ayam
         "demo-food-002" -> R.drawable.sb_food_pastry
@@ -231,7 +308,7 @@ private fun DetailHero(food: FoodEntity, available: Boolean, share: () -> Unit) 
 }
 
 @Composable
-private fun DetailIdentity(food: FoodEntity, provider: String) {
+private fun DetailIdentity(food: DetailRemoteFood, provider: String) {
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = Color.White, shadowElevation = 1.dp) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -260,7 +337,7 @@ private fun DetailTimeCard(label: String, value: String, asset: String, icon: Im
 }
 
 @Composable
-private fun DetailLocation(food: FoodEntity, direction: () -> Unit) {
+private fun DetailLocation(food: DetailRemoteFood, direction: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(DetailPale, RoundedCornerShape(14.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
             DetailIcon("sb_home_location", Icons.Filled.Info, 23, DetailPurple)
@@ -298,7 +375,7 @@ private fun DetailInfo(title: String, description: String, asset: String, icon: 
 }
 
 @Composable
-private fun DetailFooter(food: FoodEntity, available: Boolean, pickup: (() -> Unit)?) {
+private fun DetailFooter(food: DetailRemoteFood, available: Boolean, pickup: (() -> Unit)?) {
     Surface(color = DetailBg, shadowElevation = 5.dp, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(0.85f)) {
@@ -336,6 +413,25 @@ private fun DetailIcon(asset: String, fallback: ImageVector, size: Int, tint: Co
 
 @Composable
 private fun DetailPhoto(url: String?, fallback: Int, modifier: Modifier) {
+    if (url?.startsWith("https://", ignoreCase = true) == true) {
+        SubcomposeAsyncImage(
+            model = url,
+            contentDescription = "Foto makanan",
+            modifier = modifier,
+            contentScale = ContentScale.Crop,
+            loading = {
+                Box(Modifier.fillMaxSize().background(DetailLavender), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = DetailPurple)
+                }
+            },
+            error = {
+                Box(Modifier.fillMaxSize().background(DetailLavender), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Image, "Foto belum tersedia", Modifier.size(48.dp), tint = DetailPurple)
+                }
+            }
+        )
+        return
+    }
     val image = rememberFoodPhoto(url)
     when {
         image != null -> Image(image, "Foto makanan", modifier, contentScale = ContentScale.Crop)
@@ -399,7 +495,8 @@ internal fun rememberFoodPhoto(url: String?): ImageBitmap? {
     return bitmap
 }
 
-private fun detailTime(epoch: Long): String {
+private fun detailTime(epoch: Long?): String {
+    if (epoch == null) return "Belum tersedia"
     val zone = ZoneId.of("Asia/Jakarta")
     val dateTime = Instant.ofEpochMilli(epoch).atZone(zone)
     val locale = Locale.forLanguageTag("id-ID")
