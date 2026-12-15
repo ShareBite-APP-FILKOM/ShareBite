@@ -21,11 +21,11 @@ import com.app.sharebite.ui.screens.auth.*
 import com.app.sharebite.ui.screens.home.*
 import com.app.sharebite.ui.screens.pickup.*
 import com.app.sharebite.ui.screens.upload.*
-import com.app.sharebite.ui.screens.activity.*
 import com.app.sharebite.ui.screens.requests.*
 import com.app.sharebite.ui.screens.history.*
 import com.app.sharebite.ui.screens.notification.*
 import com.app.sharebite.ui.screens.profile.*
+import com.app.sharebite.ui.screens.kelola_permintaan.ManageRequestsScreen
 
 @Composable
 fun AppNavHost() {
@@ -45,28 +45,23 @@ fun AppNavHost() {
         Screen.INCOMING_REQUESTS
     )
 
-    fun go(route: String) {
-        navController.navigate(route)
-    }
-
     fun back() {
         navController.popBackStack()
     }
 
     fun backToWelcome() {
-        navController.navigate(Screen.WELCOME) {
-            popUpTo(Screen.WELCOME) {
-                inclusive = true
-            }
-            launchSingleTop = true
-        }
+        navController.popBackStack(Screen.WELCOME, inclusive = false)
     }
 
     fun openHome() {
         navController.navigate(Screen.HOME) {
-            popUpTo(Screen.WELCOME) {
-                inclusive = true
-            }
+            popUpTo(Screen.WELCOME) { inclusive = true }
+            launchSingleTop = true
+        }
+    }
+
+    fun go(route: String) {
+        navController.navigate(route) {
             launchSingleTop = true
         }
     }
@@ -125,7 +120,7 @@ fun AppNavHost() {
                 )
             }
 
-// 2. LOGIN
+            // 2. LOGIN
             composable(Screen.LOGIN) {
                 LoginScreen(
                     actions = listOf(
@@ -212,20 +207,10 @@ fun AppNavHost() {
                 )
             }
 
-            // 7. ACTIVITY
+            // 7. ACTIVITY -> ManageRequestsScreen
             composable(Screen.ACTIVITY) {
-                ActivityScreen(
-                    actions = listOf(
-                        "Status Pengambilan" to {
-                            go(Screen.pickupStatus("demo-request-001"))
-                        },
-                        "Permintaan Masuk" to {
-                            go(Screen.INCOMING_REQUESTS)
-                        },
-                        "Notifikasi" to {
-                            go(Screen.NOTIFICATION)
-                        }
-                    )
+                ManageRequestsScreen(
+                    onBack = { back() }
                 )
             }
 
@@ -260,24 +245,14 @@ fun AppNavHost() {
                 )
             }
 
-            // 10. INCOMING REQUESTS
+            // 10. INCOMING REQUESTS -> ManageRequestsScreen
             composable(Screen.INCOMING_REQUESTS) {
-                IncomingRequestsScreen(
-                    actions = listOf(
-                        "Tinjau Permintaan" to {
-                            go(Screen.requestDetail("demo-request-001"))
-                        },
-                        "Selesaikan Pengambilan" to {
-                            go(Screen.handover("demo-request-002"))
-                        },
-                        "Pengambilan Saya" to {
-                            navigateMain(Screen.ACTIVITY)
-                        }
-                    )
+                ManageRequestsScreen(
+                    onBack = { back() }
                 )
             }
 
-            // 11. REQUEST DETAIL
+            // 11. REQUEST DETAIL -> ManageRequestsScreen
             composable(
                 route = Screen.REQUEST_DETAIL,
                 arguments = listOf(
@@ -285,22 +260,13 @@ fun AppNavHost() {
                         type = NavType.StringType
                     }
                 )
-            ) { entry ->
-
-                val requestId = entry.arguments
-                    ?.getString("requestId").orEmpty()
-
-                RequestDetailScreen(
-                    subtitle = "Request ID: $requestId",
-                    actions = listOf(
-                        "Setujui (Demo)" to { back() },
-                        "Tolak (Demo)" to { back() },
-                        "Kembali" to { back() }
-                    )
+            ) {
+                ManageRequestsScreen(
+                    onBack = { back() }
                 )
             }
 
-            // 12. HANDOVER
+            // 12. HANDOVER -> ManageRequestsScreen
             composable(
                 route = Screen.HANDOVER,
                 arguments = listOf(
@@ -308,25 +274,33 @@ fun AppNavHost() {
                         type = NavType.StringType
                     }
                 )
-            ) { entry ->
-
-                val requestId = entry.arguments
-                    ?.getString("requestId").orEmpty()
-
-                HandoverScreen(
-                    subtitle = "Request ID: $requestId",
-                    actions = listOf(
-                        "Selesaikan (Demo)" to {
-                            navigateMain(Screen.HISTORY)
-                        },
-                        "Kembali" to { back() }
-                    )
+            ) {
+                ManageRequestsScreen(
+                    onBack = { back() }
                 )
             }
 
             // 13. HISTORY
             composable(Screen.HISTORY) {
                 HistoryScreen()
+            }
+
+            // 13b. HISTORY DETAIL
+            composable(
+                route = Screen.HISTORY_DETAIL,
+                arguments = listOf(
+                    navArgument("pickupId") {
+                        type = NavType.LongType
+                    }
+                )
+            ) { entry ->
+                val pickupId = entry.arguments?.getLong("pickupId") ?: 0L
+                HistoryDetailScreen(
+                    pickupId = pickupId,
+                    onViewHistory = { back() },
+                    onGoHome = { navigateMain(Screen.HOME) },
+                    onBack = { back() }
+                )
             }
 
             // 14. NOTIFICATION
@@ -348,16 +322,8 @@ fun AppNavHost() {
                         "Riwayat" to {
                             navigateMain(Screen.HISTORY)
                         },
-                        "Notifikasi" to {
-                            go(Screen.NOTIFICATION)
-                        },
-                        "Keluar Akun (Demo)" to {
-                            navController.navigate(Screen.WELCOME) {
-                                popUpTo(navController.graph.id) {
-                                    inclusive = true
-                                }
-                                launchSingleTop = true
-                            }
+                        "Keluar" to {
+                            backToWelcome()
                         }
                     )
                 )
@@ -367,8 +333,8 @@ fun AppNavHost() {
             composable(Screen.EDIT_PROFILE) {
                 EditProfileScreen(
                     actions = listOf(
-                        "Simpan (Demo)" to { back() },
-                        "Batal" to { back() }
+                        "Simpan Perubahan" to { back() },
+                        "Kembali" to { back() }
                     )
                 )
             }

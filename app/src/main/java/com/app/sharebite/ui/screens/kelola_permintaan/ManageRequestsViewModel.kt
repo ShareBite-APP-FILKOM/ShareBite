@@ -202,39 +202,41 @@ class ManageRequestsViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(processingPickupIds = it.processingPickupIds + pickupId) }
 
-            repository.updateRequestStatus(pickupId = pickupId, newStatus = newStatus)
-                .onSuccess { updatedItem ->
-                    _uiState.update { state ->
-                        val nextList = state.items.map { item ->
-                            if (item.pickupId == pickupId) updatedItem else item
+            try {
+                repository.updateRequestStatus(pickupId = pickupId, newStatus = newStatus)
+                    .onSuccess { updatedItem ->
+                        _uiState.update { state ->
+                            val nextList = state.items.map { item ->
+                                if (item.pickupId == pickupId) updatedItem else item
+                            }
+                            val nextSelected = if (state.selectedRequest?.pickupId == pickupId) {
+                                updatedItem
+                            } else {
+                                state.selectedRequest
+                            }
+                            val nextReasons = if (newStatus == PickupStatus.REJECTED && reason != null) {
+                                state.rejectionReasons + (pickupId to reason)
+                            } else {
+                                state.rejectionReasons
+                            }
+                            state.copy(
+                                items = nextList,
+                                selectedRequest = nextSelected,
+                                rejectionReasons = nextReasons
+                            )
                         }
-                        val nextSelected = if (state.selectedRequest?.pickupId == pickupId) {
-                            updatedItem
-                        } else {
-                            state.selectedRequest
-                        }
-                        val nextReasons = if (newStatus == PickupStatus.REJECTED && reason != null) {
-                            state.rejectionReasons + (pickupId to reason)
-                        } else {
-                            state.rejectionReasons
-                        }
-                        state.copy(
-                            items = nextList,
-                            selectedRequest = nextSelected,
-                            rejectionReasons = nextReasons,
-                            processingPickupIds = state.processingPickupIds - pickupId
+                        _feedbackEvent.emit(successMessage)
+                    }
+                    .onFailure { throwable ->
+                        _feedbackEvent.emit(
+                            throwable.message ?: "Gagal memperbarui status permintaan."
                         )
                     }
-                    _feedbackEvent.emit(successMessage)
+            } finally {
+                _uiState.update { state ->
+                    state.copy(processingPickupIds = state.processingPickupIds - pickupId)
                 }
-                .onFailure { throwable ->
-                    _uiState.update { state ->
-                        state.copy(processingPickupIds = state.processingPickupIds - pickupId)
-                    }
-                    _feedbackEvent.emit(
-                        throwable.message ?: "Gagal memperbarui status permintaan."
-                    )
-                }
+            }
         }
     }
 }

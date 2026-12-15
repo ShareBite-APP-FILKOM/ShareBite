@@ -65,10 +65,7 @@ fun HistoryScreen(
     val filteredItems = remember(localItems, selectedCategory, selectedFilter, favoriteIds) {
         val categoryFiltered = localItems.filter { item ->
             val isFinished = item.status.equals(PickupStatus.COMPLETED, ignoreCase = true) ||
-                    item.status.equals(PickupStatus.REJECTED, ignoreCase = true) ||
                     item.status.equals(PickupStatus.CANCELLED, ignoreCase = true) ||
-                    item.status.equals("completed", ignoreCase = true) ||
-                    item.status.equals("rejected", ignoreCase = true) ||
                     item.status.equals("cancelled", ignoreCase = true) ||
                     item.status.equals("dibatalkan", ignoreCase = true)
 
