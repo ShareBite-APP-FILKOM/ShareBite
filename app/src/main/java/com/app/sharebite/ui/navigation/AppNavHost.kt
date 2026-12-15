@@ -332,12 +332,21 @@ fun AppNavHost() {
             // 14. NOTIFICATION
             composable(Screen.NOTIFICATION) {
                 NotificationScreen(
-                    actions = listOf(
-                        "Kembali" to { back() }
-                    )
+                    onBack = { back() },
+                    onOpenRequestDetail = { requestId ->
+                        go(Screen.requestDetail(requestId))
+                    },
+                    onOpenPickupStatus = { requestId ->
+                        go(Screen.pickupStatus(requestId))
+                    },
+                    onSessionExpired = {
+                        navController.navigate(Screen.LOGIN) {
+                            popUpTo(navController.graph.id) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
                 )
             }
-
             // 15. PROFILE
             composable(Screen.PROFILE) {
                 ProfileScreen(
