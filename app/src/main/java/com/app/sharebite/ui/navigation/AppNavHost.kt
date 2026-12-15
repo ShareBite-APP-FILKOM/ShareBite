@@ -23,7 +23,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-
+import com.app.sharebite.ui.screens.kelola_permintaan.ManageRequestsScreen
 import com.app.sharebite.ui.screens.welcome.*
 import com.app.sharebite.ui.screens.auth.*
 import com.app.sharebite.ui.screens.home.*
@@ -282,18 +282,8 @@ fun AppNavHost() {
 
             // 10. INCOMING REQUESTS
             composable(Screen.INCOMING_REQUESTS) {
-                IncomingRequestsScreen(
-                    actions = listOf(
-                        "Tinjau Permintaan" to {
-                            go(Screen.requestDetail("demo-request-001"))
-                        },
-                        "Selesaikan Pengambilan" to {
-                            go(Screen.handover("demo-request-002"))
-                        },
-                        "Pengambilan Saya" to {
-                            navigateMain(Screen.ACTIVITY)
-                        }
-                    )
+                ManageRequestsScreen(
+                    onBack = { back() }
                 )
             }
 
