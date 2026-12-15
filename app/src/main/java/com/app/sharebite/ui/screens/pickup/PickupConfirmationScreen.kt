@@ -1,6 +1,5 @@
 package com.app.sharebite.ui.screens.pickup
 
-import android.content.Context
 import android.util.Log
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -32,27 +31,28 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.room.withTransaction
 import com.app.sharebite.R
-import com.app.sharebite.data.local.AppDatabase
-import com.app.sharebite.data.local.entity.FoodEntity
-import com.app.sharebite.data.local.entity.RequestEntity
+import androidx.activity.compose.BackHandler
+import coil3.compose.SubcomposeAsyncImage
+import com.app.sharebite.data.remote.SupabaseProvider
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Columns
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import com.app.sharebite.ui.theme.Epilogue
 import com.app.sharebite.ui.theme.Manrope
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.UUID
 
 private val PickupBg = Color(0xFFFEF7FF)
 private val PickupPurple = Color(0xFF59317E)
@@ -64,34 +64,63 @@ private val PickupGold = Color(0xFFFFDF93)
 private val PickupGreen = Color(0xFF21894D)
 private val PickupGoldInk = Color(0xFF765900)
 
+// Read the same remote listing as Home and Food Detail.
+@Serializable
+private data class PickupRemoteFood(
+    @SerialName("id") val remoteId: Long,
+    @SerialName("user_id") val providerId: String? = null,
+    @SerialName("food_name") val name: String,
+    @SerialName("quantity") val availablePortions: Int,
+    @SerialName("image_url") val photoUrl1: String? = null,
+    @SerialName("image_url_2") val photoUrl2: String? = null,
+    @SerialName("image_url_3") val photoUrl3: String? = null,
+    @SerialName("location") val locationRaw: String? = null,
+    @SerialName("expired_at") val deadlineRaw: String? = null,
+    @SerialName("safety_confirmed") val safetyConfirmed: Boolean = false,
+    val status: String? = null
+) {
+    val id: String get() = remoteId.toString()
+    val location: String get() = locationRaw?.takeIf { it.isNotBlank() } ?: "Lokasi belum tersedia"
+    val pickupDeadline: Long? get() {
+        val raw = deadlineRaw?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching { Instant.parse(raw).toEpochMilli() }.getOrNull()
+            ?: runCatching { OffsetDateTime.parse(raw.replace(' ', 'T')).toInstant().toEpochMilli() }.getOrNull()
+    }
+}
+
+@Serializable
+private data class PickupRemoteProvider(
+    @SerialName("food_id") val foodId: Long,
+    @SerialName("provider_name") val providerName: String? = null
+)
+
 private sealed interface PickupState {
     data object Loading : PickupState
     data object Missing : PickupState
     data object Error : PickupState
-    data class Ready(val food: FoodEntity, val provider: String) : PickupState
+    data object LoginRequired : PickupState
+    data class Ready(val food: PickupRemoteFood, val provider: String, val viewerId: String) : PickupState
 }
 
 private class PickupValidation(message: String) : Exception(message)
 
-// Local prototype. Server-side validation must be implemented when moving to Supabase.
-@OptIn(ExperimentalCoroutinesApi::class)
+// Server RPC is the only writer of pickup requests; no local dummy fallback.
 @Composable
 fun PickupConfirmationScreen(
     subtitle: String = "",
     actions: List<Pair<String, () -> Unit>> = emptyList(),
     foodId: String = subtitle.removePrefix("Food ID:").trim()
 ) {
-    val context = LocalContext.current.applicationContext
-    val db = remember(context) { AppDatabase.getDatabase(context) }
-    val prefs = remember(context) { context.getSharedPreferences("sharebite_auth", Context.MODE_PRIVATE) }
-    val recipientId = prefs.getString("active_user_id", null).orEmpty()
+    val client = remember { SupabaseProvider.client }
     val scope = rememberCoroutineScope()
     val back = actions.firstOrNull { it.first.equals("Kembali", true) }?.second
     val continueToActivity = actions.firstOrNull { it.first.contains("Konfirmasi", true) }?.second
     var quantity by rememberSaveable(foodId) { mutableIntStateOf(1) }
+    var note by rememberSaveable(foodId) { mutableStateOf("") }
     var confirmed by rememberSaveable(foodId) { mutableStateOf(false) }
     var savedRequestId by rememberSaveable(foodId) { mutableStateOf<String?>(null) }
     var submitting by remember { mutableStateOf(false) }
+    BackHandler(enabled = submitting) { /* Wait for the current request to finish. */ }
     var error by rememberSaveable(foodId) { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -101,26 +130,45 @@ fun PickupConfirmationScreen(
             delay(1000L)
         }
     }
-    val state by produceState<PickupState>(PickupState.Loading, db, foodId, retry) {
+    val state by produceState<PickupState>(PickupState.Loading, client, foodId, retry) {
         value = PickupState.Loading
-        if (foodId.isBlank()) {
+        val remoteId = foodId.toLongOrNull()
+        if (remoteId == null || remoteId <= 0L) {
             value = PickupState.Missing
             return@produceState
         }
         try {
-            db.foodDao().observeFoodById(foodId).flatMapLatest { food ->
-                if (food == null) flowOf<PickupState>(PickupState.Missing)
-                else db.userDao().observeUserById(food.providerId).map { user ->
-                    val ready: PickupState = PickupState.Ready(food, user?.name ?: "Pemberi makanan")
-                    ready
-                }
-            }.collect { value = it }
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) {
-            Log.e("ShareBitePickup", "Unable to observe food", e)
+            client.auth.awaitInitialization()
+            val recipientId = client.auth.currentSessionOrNull()?.user?.id
+                ?: client.auth.currentUserOrNull()?.id
+            if (recipientId.isNullOrBlank()) {
+                value = PickupState.LoginRequired
+                return@produceState
+            }
+            val food = client.from("food_listings")
+                .select(columns = Columns.raw(
+                    "id,user_id,food_name,quantity,image_url,image_url_2,image_url_3," +
+                            "location,expired_at,safety_confirmed,status"
+                )) {
+                    filter { eq("id", remoteId) }
+                }.decodeList<PickupRemoteFood>().firstOrNull()
+            if (food == null) {
+                value = PickupState.Missing
+                return@produceState
+            }
+            val provider = client.postgrest.rpc("get_food_provider_names")
+                .decodeList<PickupRemoteProvider>()
+                .firstOrNull { it.foodId == remoteId }
+                ?.providerName?.takeIf { it.isNotBlank() } ?: "Pemberi makanan"
+            value = PickupState.Ready(food, provider, recipientId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("ShareBitePickup", "Unable to load remote food", e)
             value = PickupState.Error
         }
     }
+
     Column(Modifier.fillMaxSize().background(PickupBg)) {
         Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { back?.invoke() }, enabled = back != null && !submitting) {
@@ -137,16 +185,24 @@ fun PickupConfirmationScreen(
                 PickupText("Makanan tidak ditemukan.", 16, PickupInk, FontWeight.Bold)
                 TextButton(onClick = { back?.invoke() }, enabled = back != null) { Text("Kembali") }
             }
+            PickupState.LoginRequired -> Column(Modifier.padding(20.dp)) {
+                PickupText("Sesi login belum tersedia. Silakan login kembali.", 16, PickupRed)
+                TextButton(onClick = { back?.invoke() }, enabled = back != null) { Text("Kembali") }
+            }
             PickupState.Error -> Column(Modifier.padding(20.dp)) {
                 PickupText("Gagal memuat data makanan.", 16, PickupRed)
                 TextButton(onClick = { retry++ }) { Text("Coba lagi") }
             }
             is PickupState.Ready -> {
                 val food = current.food
-                val available = food.status == "AVAILABLE" && food.availablePortions > 0 && food.pickupDeadline > now
-                val ownFood = recipientId.isNotBlank() && food.providerId == recipientId
+                val recipientId = current.viewerId
+                val available = food.status.equals("available", ignoreCase = true) &&
+                        food.availablePortions > 0 && (food.pickupDeadline ?: 0L) > now &&
+                        !food.providerId.isNullOrBlank()
+                val ownFood = food.providerId == recipientId
                 val validQuantity = quantity in 1..food.availablePortions
-                val canSubmit = available && validQuantity && confirmed && !ownFood && recipientId.isNotBlank() && !submitting && savedRequestId == null
+                val canSubmit = available && validQuantity && confirmed && !ownFood &&
+                        recipientId.isNotBlank() && note.length <= 80 && !submitting && savedRequestId == null
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -220,11 +276,25 @@ fun PickupConfirmationScreen(
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             PickupInfo(R.drawable.sb_home_location, "LOKASI AMBIL", food.location, PickupPale, PickupPurple)
                             HorizontalDivider(color = PickupPale)
-                            PickupInfo(R.drawable.sb_home_clock, "BATAS WAKTU PENGAMBILAN", "Sebelum ${pickupDeadlineText(food.pickupDeadline)}", PickupGold, PickupGoldInk)
+                            PickupInfo(R.drawable.sb_home_clock, "BATAS WAKTU PENGAMBILAN", food.pickupDeadline?.let { "Sebelum ${pickupDeadlineText(it)}" } ?: "Belum tersedia", PickupGold, PickupGoldInk)
                         }
                     }
-                    // Keep explicit consent from the tested flow. The optional note is deferred
-                    // until the team agrees a shared RequestEntity schema and Room migration.
+                    // Optional note is persisted by create_pickup_request (max 80 characters).
+                    Surface(shape = RoundedCornerShape(16.dp), color = Color.White, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PickupText("Catatan Pengambilan (Opsional)", 15, PickupInk, FontWeight.Bold)
+                            OutlinedTextField(
+                                value = note,
+                                onValueChange = { input -> if (input.length <= 80) { note = input; error = null } },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !submitting && savedRequestId == null,
+                                placeholder = { Text("Tambahkan catatan untuk pemberi") },
+                                supportingText = { Text("${note.length}/80 karakter") },
+                                maxLines = 3
+                            )
+                        }
+                    }
+                    // Preserve explicit consent from the original UI.
                     Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFFF0E8F5), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
@@ -268,34 +338,32 @@ fun PickupConfirmationScreen(
                             val requestedQuantity = quantity
                             scope.launch {
                                 try {
-                                    val newId = db.withTransaction {
-                                        val activeId = prefs.getString("active_user_id", null).orEmpty()
-                                        if (activeId.isBlank() || activeId != recipientId || db.userDao().getUserById(activeId) == null)
-                                            throw PickupValidation("Sesi login tidak valid. Masuk kembali.")
-                                        val latest = db.foodDao().getFoodById(foodId)
-                                            ?: throw PickupValidation("Makanan tidak ditemukan.")
-                                        if (latest.providerId == activeId) throw PickupValidation("Kamu tidak bisa mengambil makanan milik sendiri.")
-                                        if (latest.status != "AVAILABLE" || latest.pickupDeadline <= System.currentTimeMillis() || latest.availablePortions <= 0)
-                                            throw PickupValidation("Makanan sudah tidak tersedia.")
-                                        if (requestedQuantity !in 1..latest.availablePortions)
-                                            throw PickupValidation("Stok berubah. Sesuaikan jumlah porsi.")
-                                        val existing = db.requestDao().observeMyRequests(activeId).first()
-                                        if (existing.any { it.foodId == foodId && it.status in setOf("PENDING", "APPROVED") })
-                                            throw PickupValidation("Kamu masih memiliki permintaan aktif untuk makanan ini.")
-                                        val requestId = "request-${UUID.randomUUID()}"
-                                        db.requestDao().upsertRequest(RequestEntity(
-                                            id = requestId, foodId = latest.id, recipientId = activeId,
-                                            providerId = latest.providerId, quantity = requestedQuantity, status = "PENDING"
-                                        ))
-                                        // Stock is decremented on approval, not on request creation.
-                                        requestId
+                                    client.auth.awaitInitialization()
+                                    val activeId = client.auth.currentSessionOrNull()?.user?.id
+                                        ?: client.auth.currentUserOrNull()?.id
+                                    if (activeId.isNullOrBlank() || activeId != recipientId) {
+                                        throw PickupValidation("Sesi login tidak valid. Silakan login kembali.")
                                     }
+                                    if (!confirmed || requestedQuantity < 1 || note.length > 80) {
+                                        throw PickupValidation("Periksa jumlah porsi, catatan, dan persetujuanmu.")
+                                    }
+                                    val params = buildJsonObject {
+                                        put("p_food_id", food.remoteId)
+                                        put("p_quantity", requestedQuantity)
+                                        note.trim().takeIf { it.isNotEmpty() }?.let { put("p_note", it) }
+                                    }
+                                    // The database validates ownership, expiry, stock, and duplicates atomically.
+                                    // Pending requests do not reduce stock.
+                                    val newId = client.postgrest.rpc("create_pickup_request", params)
+                                        .decodeAs<Long>()
+                                        .toString()
                                     savedRequestId = newId
                                 } catch (e: CancellationException) { throw e }
                                 catch (e: PickupValidation) { error = e.message }
                                 catch (e: Exception) {
                                     Log.e("ShareBitePickup", "Unable to save request", e)
-                                    error = "Gagal menyimpan permintaan. Silakan coba lagi."
+                                    error = "Permintaan belum dapat dikonfirmasi. Periksa ketersediaan makanan atau apakah sudah ada permintaan aktif sebelum mencoba lagi."
+                                    retry++
                                 } finally { submitting = false }
                             }
                         }, enabled = canSubmit, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = CircleShape,
@@ -346,21 +414,29 @@ fun PickupConfirmationScreen(
 }
 
 @Composable
-private fun PickupThumbnail(food: FoodEntity) {
-    val path = listOfNotNull(food.photoUrl1, food.photoUrl2, food.photoUrl3).firstOrNull { it.isNotBlank() }
-    val photo = rememberFoodPhoto(path)
-    val fallback = when (food.id) {
-        "demo-food-001" -> R.drawable.sb_food_nasi_ayam
-        "demo-food-002" -> R.drawable.sb_food_pastry
-        "demo-food-003" -> R.drawable.sb_food_pisang
-        "demo-food-004" -> R.drawable.sb_food_snack_box
-        else -> 0
-    }
+private fun PickupThumbnail(food: PickupRemoteFood) {
+    val path = listOfNotNull(food.photoUrl1, food.photoUrl2, food.photoUrl3)
+        .firstOrNull { it.isNotBlank() }
     Box(Modifier.size(92.dp).clip(RoundedCornerShape(12.dp)).background(PickupPale), contentAlignment = Alignment.Center) {
-        when {
-            photo != null -> Image(photo, food.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            fallback != 0 -> Image(painterResource(fallback), food.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else -> PickupText("Foto belum tersedia", 10, PickupMuted, modifier = Modifier.padding(8.dp))
+        if (path != null) {
+            SubcomposeAsyncImage(
+                model = path,
+                contentDescription = food.name,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                loading = {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        PickupText("Memuat foto...", 10, PickupMuted)
+                    }
+                },
+                error = {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        PickupText("Foto belum tersedia", 10, PickupMuted, modifier = Modifier.padding(8.dp))
+                    }
+                }
+            )
+        } else {
+            PickupText("Foto belum tersedia", 10, PickupMuted, modifier = Modifier.padding(8.dp))
         }
     }
 }
@@ -401,3 +477,4 @@ private fun PickupText(text: String, size: Int, color: Color, weight: FontWeight
 private fun pickupDeadlineText(epoch: Long): String = Instant.ofEpochMilli(epoch)
     .atZone(ZoneId.of("Asia/Jakarta"))
     .format(DateTimeFormatter.ofPattern("dd MMM yyyy, HH.mm 'WIB'", Locale.forLanguageTag("id-ID")))
+\]]
