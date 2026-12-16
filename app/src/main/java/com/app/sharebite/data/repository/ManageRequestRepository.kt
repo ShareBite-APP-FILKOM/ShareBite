@@ -4,43 +4,43 @@ import com.app.sharebite.data.model.ManageRequestItem
 import com.app.sharebite.data.model.RequestDirection
 import com.app.sharebite.data.remote.SupabaseProvider
 import io.github.jan.supabase.auth.auth
-import io.github.jan.supabase.postgrest.postgrest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import com.app.sharebite.data.remote.ManageRequestApiClient
+import com.google.gson.Gson
+import com.google.gson.JsonObject
+import com.google.gson.annotations.SerializedName
+import okhttp3.ResponseBody
+import retrofit2.Response
 import java.util.Locale
 
-@Serializable
 private data class ManageRequestRemoteRow(
-    @SerialName("pickup_id") val pickupId: Long,
-    @SerialName("food_id") val foodId: Long,
-    @SerialName("food_name") val foodName: String? = null,
-    @SerialName("food_description") val foodDescription: String? = null,
-    @SerialName("food_image_url") val foodImageUrl: String? = null,
-    @SerialName("food_location") val foodLocation: String? = null,
-    @SerialName("owner_id") val ownerId: String? = null,
-    @SerialName("owner_name") val ownerName: String? = null,
-    @SerialName("requester_id") val requesterId: String? = null,
-    @SerialName("requester_name") val requesterName: String? = null,
-    @SerialName("requester_phone") val requesterPhone: String? = null,
-    @SerialName("requested_quantity") val requestedQuantity: Int,
-    @SerialName("available_quantity") val availableQuantity: Int,
-    @SerialName("request_date") val requestDate: String? = null,
-    @SerialName("pickup_date") val pickupDate: String? = null,
-    @SerialName("pickup_status") val pickupStatus: String,
-    @SerialName("rejection_reason") val rejectionReason: String? = null,
+    @SerializedName("pickup_id") val pickupId: Long,
+    @SerializedName("food_id") val foodId: Long,
+    @SerializedName("food_name") val foodName: String? = null,
+    @SerializedName("food_description") val foodDescription: String? = null,
+    @SerializedName("food_image_url") val foodImageUrl: String? = null,
+    @SerializedName("food_location") val foodLocation: String? = null,
+    @SerializedName("owner_id") val ownerId: String? = null,
+    @SerializedName("owner_name") val ownerName: String? = null,
+    @SerializedName("requester_id") val requesterId: String? = null,
+    @SerializedName("requester_name") val requesterName: String? = null,
+    @SerializedName("requester_phone") val requesterPhone: String? = null,
+    @SerializedName("requested_quantity") val requestedQuantity: Int,
+    @SerializedName("available_quantity") val availableQuantity: Int,
+    @SerializedName("request_date") val requestDate: String? = null,
+    @SerializedName("pickup_date") val pickupDate: String? = null,
+    @SerializedName("pickup_status") val pickupStatus: String,
+    @SerializedName("rejection_reason") val rejectionReason: String? = null,
     val note: String? = null,
-    @SerialName("approved_at") val approvedAt: String? = null,
-    @SerialName("completed_at") val completedAt: String? = null,
-    @SerialName("cancelled_at") val cancelledAt: String? = null,
-    @SerialName("status_updated_at") val statusUpdatedAt: String? = null,
-    @SerialName("expired_at") val expiredAt: String? = null,
+    @SerializedName("approved_at") val approvedAt: String? = null,
+    @SerializedName("completed_at") val completedAt: String? = null,
+    @SerializedName("cancelled_at") val cancelledAt: String? = null,
+    @SerializedName("status_updated_at") val statusUpdatedAt: String? = null,
+    @SerializedName("expired_at") val expiredAt: String? = null,
     val direction: String,
-    @SerialName("is_owner") val isOwner: Boolean
+    @SerializedName("is_owner") val isOwner: Boolean
 ) {
     fun toItem(): ManageRequestItem = ManageRequestItem(
         pickupId = pickupId,
@@ -77,6 +77,17 @@ private data class ManageRequestRemoteRow(
 
 class ManageRequestsRepository {
     private val client get() = SupabaseProvider.client
+    private val api get() = ManageRequestApiClient.api
+    private val gson = Gson()
+
+    // Mengembalikan isi response, atau melempar pesan error dari Supabase
+    private fun Response<ResponseBody>.bodyOrThrow(): String {
+        if (isSuccessful) return body()?.string().orEmpty()
+        val message = runCatching {
+            gson.fromJson(errorBody()?.string(), JsonObject::class.java).get("message").asString
+        }.getOrNull()
+        throw IllegalStateException(message ?: "Permintaan gagal (HTTP ${code()}).")
+    }
 
     // Kept for compatibility with existing screens. Suspend operations await initialization.
     fun getCurrentUserIdOrNull(): String? =
@@ -91,8 +102,8 @@ class ManageRequestsRepository {
 
     private suspend fun readRequests(): List<ManageRequestItem> {
         val userId = requireCurrentUser()
-        val items = client.postgrest.rpc("get_my_manage_requests_v2")
-            .decodeList<ManageRequestRemoteRow>()
+        val json = api.getRequests().bodyOrThrow()
+        val items = gson.fromJson(json, Array<ManageRequestRemoteRow>::class.java)
             .map { it.toItem() }
         check(getCurrentUserIdOrNull() == userId) { "Sesi berubah. Silakan muat ulang." }
         return items
@@ -104,9 +115,8 @@ class ManageRequestsRepository {
                 val userId = requireCurrentUser()
                 val items = readRequests()
 
-                val hiddenIds = client.postgrest
-                    .rpc("get_my_hidden_pickups")
-                    .decodeList<HiddenPickupRow>()
+                val hiddenJson = api.getHiddenPickups().bodyOrThrow()
+                val hiddenIds = gson.fromJson(hiddenJson, Array<HiddenPickupRow>::class.java)
                     .map { it.pickupId }
                     .toSet()
 
@@ -139,16 +149,14 @@ class ManageRequestsRepository {
             }
 
             // The database RPC enforces ownership, permitted transitions, stock and expiry.
-            client.postgrest.rpc(
-                "change_pickup_status",
-                buildJsonObject {
-                    put("p_pickup_id", pickupId)
-                    put("p_new_status", mappedStatus)
-                    if (mappedStatus == "rejected" && rejectionReason != null) {
-                        put("p_rejection_reason", rejectionReason)
-                    }
+            val body = JsonObject().apply {
+                addProperty("p_pickup_id", pickupId)
+                addProperty("p_new_status", mappedStatus)
+                if (mappedStatus == "rejected") {
+                    addProperty("p_rejection_reason", rejectionReason)
                 }
-            )
+            }
+            api.changePickupStatus(body).bodyOrThrow()
 
             // No fabricated success rows. A successful write may still be followed by a read failure.
             try {
@@ -167,9 +175,8 @@ class ManageRequestsRepository {
     }
 
     // Pickup records are retained as transaction history. Direct DELETE is not permitted.
-    @Serializable
     private data class HiddenPickupRow(
-        @SerialName("pickup_id") val pickupId: Long
+        @SerializedName("pickup_id") val pickupId: Long
     )
 
     suspend fun deletePickup(pickupId: Long): Result<Unit> =
@@ -180,12 +187,8 @@ class ManageRequestsRepository {
                     "ID riwayat tidak valid."
                 }
 
-                client.postgrest.rpc(
-                    "hide_my_pickup_history",
-                    buildJsonObject {
-                        put("p_pickup_id", pickupId)
-                    }
-                )
+                val body = JsonObject().apply { addProperty("p_pickup_id", pickupId) }
+                api.hidePickupHistory(body).bodyOrThrow()
 
                 check(getCurrentUserIdOrNull() == userId) {
                     "Sesi berubah. Silakan muat ulang."
