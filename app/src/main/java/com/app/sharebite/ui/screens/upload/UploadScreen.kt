@@ -698,6 +698,8 @@ fun UploadScreen(
                     }
 
                     when {
+                        photoPaths.isEmpty() ->
+                            errorMessage = "Minimal 1 foto makanan wajib diunggah."
                         cleanName.isEmpty() ->
                             errorMessage = "Nama makanan wajib diisi."
                         portions <= 0 ->
