@@ -275,13 +275,7 @@ private fun DetailMessage(title: String, message: String, label: String, action:
 
 @Composable
 private fun DetailHero(food: DetailRemoteFood, available: Boolean, share: () -> Unit) {
-    val fallback = when (food.id) {
-        "demo-food-001" -> detailResource("sb_detail_nasi_ayam").takeIf { it != 0 } ?: R.drawable.sb_food_nasi_ayam
-        "demo-food-002" -> R.drawable.sb_food_pastry
-        "demo-food-003" -> R.drawable.sb_food_pisang
-        "demo-food-004" -> R.drawable.sb_food_snack_box
-        else -> 0
-    }
+    val fallback = 0
     val urls = listOfNotNull(food.photoUrl1, food.photoUrl2, food.photoUrl3).filter { it.isNotBlank() }.distinct()
     var photoIndex by remember(food.id, urls) { mutableIntStateOf(0) }
     Box(Modifier.fillMaxWidth().height(266.dp)) {
@@ -317,9 +311,7 @@ private fun DetailIdentity(food: DetailRemoteFood, provider: String) {
             }
             Text(food.name, fontFamily = Epilogue, fontWeight = FontWeight.Bold, fontSize = 23.sp, lineHeight = 28.sp, color = DetailInk)
             Row(Modifier.fillMaxWidth().background(DetailPale, RoundedCornerShape(12.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val avatar = if (food.providerId == "demo-user-002") detailResource("sb_detail_provider") else 0
-                if (avatar != 0) Image(painterResource(avatar), null, Modifier.size(48.dp).clip(CircleShape), contentScale = ContentScale.Crop)
-                else Icon(Icons.Filled.AccountCircle, null, Modifier.size(48.dp), tint = DetailPurple)
+                Icon(Icons.Filled.AccountCircle, null, Modifier.size(48.dp), tint = DetailPurple)
                 DetailText(provider, 16, DetailInk, FontWeight.SemiBold, Modifier.weight(1f))
             }
         }

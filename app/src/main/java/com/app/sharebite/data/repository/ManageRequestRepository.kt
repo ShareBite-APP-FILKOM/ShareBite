@@ -100,7 +100,22 @@ class ManageRequestsRepository {
 
     suspend fun getRequestsForCurrentUser(): Result<List<ManageRequestItem>> =
         withContext(Dispatchers.IO) {
-            resultOf { readRequests() }
+            resultOf {
+                val userId = requireCurrentUser()
+                val items = readRequests()
+
+                val hiddenIds = client.postgrest
+                    .rpc("get_my_hidden_pickups")
+                    .decodeList<HiddenPickupRow>()
+                    .map { it.pickupId }
+                    .toSet()
+
+                check(getCurrentUserIdOrNull() == userId) {
+                    "Sesi berubah. Silakan muat ulang."
+                }
+
+                items.filterNot { it.pickupId in hiddenIds }
+            }
         }
 
     suspend fun updateRequestStatus(
@@ -152,8 +167,33 @@ class ManageRequestsRepository {
     }
 
     // Pickup records are retained as transaction history. Direct DELETE is not permitted.
+    @Serializable
+    private data class HiddenPickupRow(
+        @SerialName("pickup_id") val pickupId: Long
+    )
+
     suspend fun deletePickup(pickupId: Long): Result<Unit> =
-        Result.failure(UnsupportedOperationException("Riwayat transaksi tidak dapat dihapus."))
+        withContext(Dispatchers.IO) {
+            resultOf {
+                val userId = requireCurrentUser()
+                require(pickupId > 0) {
+                    "ID riwayat tidak valid."
+                }
+
+                client.postgrest.rpc(
+                    "hide_my_pickup_history",
+                    buildJsonObject {
+                        put("p_pickup_id", pickupId)
+                    }
+                )
+
+                check(getCurrentUserIdOrNull() == userId) {
+                    "Sesi berubah. Silakan muat ulang."
+                }
+
+                Unit
+            }
+        }
 
     // Favorites currently belong only to the ViewModel's local state; no server persistence.
     suspend fun setFavorite(pickupId: Long, isFavorite: Boolean): Result<Unit> =

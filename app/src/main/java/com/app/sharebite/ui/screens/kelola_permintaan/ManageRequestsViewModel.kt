@@ -167,16 +167,18 @@ class ManageRequestsViewModel(
         )
     }
 
-    fun deleteRequest(pickupId: Long) {
+    fun deleteRequest(pickupId: Long, onResult: (Result<Unit>) -> Unit = {}) {
         viewModelScope.launch {
             repository.deletePickup(pickupId)
                 .onSuccess {
                     _uiState.update { state ->
                         state.copy(items = state.items.filter { it.pickupId != pickupId })
                     }
+                    onResult(Result.success(Unit))
                     _feedbackEvent.emit("Riwayat berhasil dihapus.")
                 }
                 .onFailure { throwable ->
+                    onResult(Result.failure(throwable))
                     _feedbackEvent.emit(throwable.message ?: "Gagal menghapus riwayat.")
                 }
         }

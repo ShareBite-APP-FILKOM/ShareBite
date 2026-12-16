@@ -60,6 +60,8 @@ fun HistoryScreen(
     var itemToDelete by remember { mutableStateOf<ManageRequestItem?>(null) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showSuccessDialog by remember { mutableStateOf(false) }
+    var isDeletingHistory by remember { mutableStateOf(false) }
+    val historyContext = androidx.compose.ui.platform.LocalContext.current
 
     // Local items list so we can remove deleted items instantly
     var localItems by remember(uiState.items) { mutableStateOf(uiState.items) }
@@ -253,8 +255,10 @@ fun HistoryScreen(
                                     viewModel.toggleFavorite(item.pickupId)
                                 },
                                 onDelete = {
-                                    itemToDelete = item
-                                    showDeleteDialog = true
+                                    if (!isDeletingHistory) {
+                                        itemToDelete = item
+                                        showDeleteDialog = true
+                                    }
                                 }
                             )
                         }
@@ -328,9 +332,28 @@ fun HistoryScreen(
                     }
                     Button(
                         onClick = {
-                            showDeleteDialog = false
+                            itemToDelete?.let { target ->
+                                isDeletingHistory = true
+                                showDeleteDialog = false
+
+                                viewModel.deleteRequest(target.pickupId) { result ->
+                                    isDeletingHistory = false
+
+                                    if (result.isSuccess) {
+                                        showSuccessDialog = true
+                                    } else {
+                                        itemToDelete = null
+                                        android.widget.Toast.makeText(
+                                            historyContext,
+                                            result.exceptionOrNull()?.message
+                                                ?: "Gagal menghapus riwayat.",
+                                            android.widget.Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            }
                         },
-                        enabled = false,
+                        enabled = !isDeletingHistory,
                         modifier = Modifier
                             .weight(1f)
                             .height(44.dp),
@@ -544,6 +567,18 @@ private fun HistoryCardItem(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Delete,
+                            contentDescription = "Hapus Riwayat",
+                            tint = ShareBiteError,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
                     // Favorite icon button
                     IconButton(onClick = onToggleFavorite, modifier = Modifier.size(36.dp)) {
                         Icon(
