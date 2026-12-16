@@ -30,9 +30,10 @@ object Screen {
     const val HANDOVER =
         "handover/{requestId}"
 
-    // Profile and Notification
+    // Profile, Notification, and History Detail
     const val EDIT_PROFILE = "edit_profile"
     const val NOTIFICATION = "notification"
+    const val HISTORY_DETAIL = "history_detail/{pickupId}"
 
     // Route Builders
     fun foodDetail(foodId: String): String {
@@ -53,5 +54,9 @@ object Screen {
 
     fun handover(requestId: String): String {
         return "handover/${Uri.encode(requestId)}"
+    }
+
+    fun historyDetail(pickupId: Long): String {
+        return "history_detail/$pickupId"
     }
 }

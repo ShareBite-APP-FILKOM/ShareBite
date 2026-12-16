@@ -11,8 +11,8 @@ import java.net.URL
 
 object SupabaseProvider {
 
-    private const val SUPABASE_URL = "https://gjvenigopvinjbwyyudw.supabase.co"
-    private const val SUPABASE_ANON_KEY = "sb_publishable_T-E2j_44eD9SEIryRal6ZQ_vLUzfowh"
+    const val SUPABASE_URL = "https://gjvenigopvinjbwyyudw.supabase.co"
+    const val SUPABASE_ANON_KEY = "sb_publishable_T-E2j_44eD9SEIryRal6ZQ_vLUzfowh"
 // BUAT TEST KONEKSI (BERHASIL)
 //    suspend fun testConnection(): String = withContext(Dispatchers.IO) {
 //        try {
