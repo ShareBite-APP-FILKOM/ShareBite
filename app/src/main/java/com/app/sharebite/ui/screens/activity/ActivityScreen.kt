@@ -191,7 +191,6 @@ fun ActivityScreen(
                 AText("Aktivitas", 11, Muted, FontWeight.SemiBold)
             }
             IconButton(onClick = { notification?.invoke() }, enabled = notification != null) { ActivityIcon(R.drawable.sb_home_notification, 24, Muted, "Notifikasi") }
-            if (onProfileClick != null) IconButton(onClick = onProfileClick) { Box(Modifier.size(34.dp).background(Purple, CircleShape), contentAlignment = Alignment.Center) { ActivityIcon(R.drawable.sb_nav_profile, 21, Color.White, "Profil") } }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {

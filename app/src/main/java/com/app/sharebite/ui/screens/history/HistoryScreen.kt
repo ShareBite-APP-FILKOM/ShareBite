@@ -13,7 +13,6 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -111,21 +110,6 @@ fun HistoryScreen(
                             contentDescription = "Notifikasi",
                             tint = ShareBiteTextPrimary
                         )
-                    }
-                    IconButton(onClick = { viewModel.loadRequests() }) {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .background(ShareBiteDarkPurple, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Person,
-                                contentDescription = "Profil",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
                     }
                     Spacer(modifier = Modifier.width(4.dp))
                 },
